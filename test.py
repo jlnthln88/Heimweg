@@ -1,25 +1,102 @@
+"""Two independent phones with simulated GPS and a synthetic microphone."""
+import math
 import os
-from playwright.sync_api import sync_playwright
-with sync_playwright() as p:
- b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--mute-audio'])
- def phone(url,x):
-  a=b.new_page(viewport=dict(width=375,height=800),permissions=['geolocation'],geolocation=dict(latitude=x,longitude=13))
-  a.set_default_timeout(4000)
-  a.on('pageerror',lambda e: print(e))
-  a.route('https://tile.openstreetmap.org/**',lambda r:r.abort())
-  response = a.goto(url)
-  assert response.ok, f"Startseite nicht erreichbar (HTTP {response.status})"
-  assert a.locator('#home img').evaluate('img => img.naturalWidth > 0'), 'Titelbild nicht geladen'
-  a.click('#start')
-  return a
- a=phone(os.environ.get('HEIMWEG_TEST_URL', 'http://localhost:3000'),52)
- c=phone(a.evaluate('link'),52.001)
- for t in (a,c):t.wait_for_function('document.querySelectorAll("path.leaflet-interactive").length===2')
- a.click('#sos')
- c.wait_for_selector('#ack')
- a.get_by_text('SOS auf dem anderen Gerät eingegangen.').wait_for()
- c.click('#ack')
- a.get_by_text('SOS persönlich bestätigt.').wait_for()
- c.click('#stop')
- a.get_by_text('Warte auf Verbindung').wait_for()
- print('OK')
+import struct
+import tempfile
+import wave
+from playwright.sync_api import sync_playwright, expect
+
+def phone(browser, url, latitude):
+    page = browser.new_page(viewport=dict(width=375, height=800), has_touch=True,
+                            permissions=['geolocation','microphone'],
+                            geolocation=dict(latitude=latitude, longitude=13))
+    page.set_default_timeout(12000)
+    page.on('pageerror', lambda e: print('Page error:', e))
+    page.route('https://tile.openstreetmap.org/**', lambda route: route.abort())
+    # Count decoded non-silent frames scheduled for playback and track mic release.
+    page.add_init_script("""
+        window.framesPlayed = 0
+        window.mics = []
+        const start = AudioBufferSourceNode.prototype.start
+        AudioBufferSourceNode.prototype.start = function(...args) {
+            start.apply(this,args)
+            if (this.buffer?.sampleRate === 16000 &&
+                this.buffer.getChannelData(0).some(x => Math.abs(x) > 0.01))
+                window.framesPlayed++
+        }
+        const mic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        navigator.mediaDevices.getUserMedia = async options => {
+            const stream = await mic(options)
+            window.mics.push(...stream.getAudioTracks())
+            return stream
+        }
+    """)
+    response = page.goto(url)
+    assert response.ok, f"Startseite nicht erreichbar (HTTP {response.status})"
+    assert page.locator('#home img').evaluate('img => img.naturalWidth > 0')
+    page.click('#start')
+    return page
+
+
+def hold(page):
+    page.locator('#talk').hover()
+    page.mouse.down()
+    expect(page.locator('#talk')).to_have_attribute('data-mode', 'send', timeout=10000)
+
+
+def check_mic_off(page):
+    assert page.evaluate('mics.length > 0 && mics.every(t => t.readyState === "ended")')
+
+
+def talk(sender, receiver):
+    before = receiver.evaluate('framesPlayed')
+    hold(sender)
+    expect(receiver.locator('#talk')).to_have_attribute('data-mode', 'listen')
+    for _ in range(50):
+        if receiver.evaluate('framesPlayed') >= before + 4:
+            break
+        receiver.wait_for_timeout(100)
+    assert receiver.evaluate('framesPlayed') >= before + 4, 'Kein Ton angekommen'
+    sender.mouse.up()
+    check_mic_off(sender)
+    expect(receiver.locator('#talk')).to_have_attribute('data-mode', 'idle')
+    print('Audio and microphone release OK', flush=True)
+
+
+def check_session(browser):
+    a = phone(browser, os.environ.get('HEIMWEG_TEST_URL','http://localhost:3000'), 52)
+    b = phone(browser, a.evaluate('link'), 52.001)
+    for page in (a, b):
+        expect(page.locator('path.leaflet-interactive')).to_have_count(2, timeout=10000)
+        expect(page.locator('#talk')).to_have_attribute('data-mode', 'idle')
+        assert page.evaluate('mics.length === 0')
+    talk(a, b)
+    talk(b, a)
+    hold(b)
+    a.click('#sos')
+    b.wait_for_selector('#ack')
+    check_mic_off(b)
+    b.mouse.up()
+    a.get_by_text('SOS auf dem anderen Gerät eingegangen.').wait_for()
+    b.click('#ack')
+    a.get_by_text('SOS persönlich bestätigt.').wait_for()
+    expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
+    hold(a)
+    b.click('#stop')
+    a.get_by_text('Warte auf Verbindung').wait_for()
+    check_mic_off(a)
+    a.mouse.up()
+    print('SOS and disconnect during speech OK', flush=True)
+
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+    path = os.path.join(tmp, 'mic.wav')
+    with wave.open(path, 'wb') as sound:
+        sound.setparams((1, 2, 48000, 0, 'NONE', ''))
+        sound.writeframes(b''.join(struct.pack('<h', int(12000*math.sin(2*math.pi*i/80)))
+                                   for i in range(48000)))
+    browser = p.chromium.launch(executable_path='/usr/bin/chromium',
+        args=['--mute-audio', '--use-fake-device-for-media-stream',
+              '--use-file-for-fake-audio-capture='+path])
+    check_session(browser)
+    browser.close()

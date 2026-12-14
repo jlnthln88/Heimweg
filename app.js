@@ -10,6 +10,19 @@ if(invited){
  $('intro').textContent='Tritt nur bei, wenn du der Person vertraust, die dir den Link geschickt hat. Ihr seht dann gegenseitig euren Standort.'
 }
 let ctx,timer,ws,online=false,key,room,map,watch,own,remote,lastFix,seen,alarmId,pending,ended=false
+let radio, pairing = 0
+const voiceTag = new TextEncoder().encode('heimweg/voice/pcm16/v1')
+async function transmitFrame(frame, valid) {
+ const socket = ws
+ if (!online || socket.readyState !== 1 || socket.bufferedAmount > 4096) return
+ const iv = crypto.getRandomValues(new Uint8Array(12))
+ const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:voiceTag}, key, frame)
+ if (!valid() || socket !== ws || socket.readyState !== 1) return
+ const packet = new Uint8Array(iv.length + encrypted.byteLength)
+ packet.set(iv)
+ packet.set(new Uint8Array(encrypted), iv.length)
+ socket.send(packet)
+}
 function enable(){
  ctx??=new AudioContext()
  ctx.resume()
@@ -34,14 +47,16 @@ $('share').onclick=async()=>{
 }
 function report(s){$('feedback').textContent=s}
 async function send(data){
- const socket=ws
+ const socket=ws, session=pairing
  if(!online||socket.readyState!==1)return
  const iv=crypto.getRandomValues(new Uint8Array(12))
  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(data)))
- if(socket.readyState===1)socket.send(btoa(String.fromCharCode(...iv,...new Uint8Array(bytes))))
+ if(online&&session===pairing&&socket.readyState===1)socket.send(btoa(String.fromCharCode(...iv,...new Uint8Array(bytes))))
 }
 function clearPeer(){
  online=false
+ pairing++
+ radio?.disconnect()
  remote?.remove();remote=null
  $('other').textContent='– km/h'
  $('invite').hidden=invited
@@ -63,6 +78,7 @@ function transmit(){
 }
 function connect(){
  const socket=ws=new WebSocket(location.origin.replace(/^http/,'ws')+'/')
+ socket.binaryType='arraybuffer'
  socket.onopen=()=>socket.send(room)
  socket.onclose=e=>{
  clearPeer()
@@ -71,12 +87,25 @@ function connect(){
  }
  socket.onmessage=async({data})=>{
  if(data==='ready'||data==='offline'){clearPeer();$('statusText').textContent='Warte auf Verbindung';return}
- if(data==='online'){online=true;$('invite').hidden=true;$('statusText').textContent='● Verbunden';transmit();return}
+ if(data==='online'){online=true;$('invite').hidden=true;$('statusText').textContent='● Verbunden';radio?.connect();transmit();return}
+ const session=pairing
+ if (data instanceof ArrayBuffer) {
+   if (!online || data.byteLength !== 796) return
+   try {
+     const frame=await crypto.subtle.decrypt({
+       name:'AES-GCM',iv:data.slice(0,12),additionalData:voiceTag
+     },key,data.slice(12))
+     if (session===pairing && socket===ws && online) radio?.play(frame)
+   } catch { /* Ignore damaged or unauthenticated audio. */ }
+   return
+ }
  const b=Uint8Array.from(atob(data),c=>c.charCodeAt(0))
  const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))
- if(!online||socket!==ws)return
+ if(!online||socket!==ws||session!==pairing)return
+ if(typeof p.walkie==='boolean') radio?.peer(p.walkie)
  if(p.xy){draw(p,false);seen-=p.age}
  if(p.sos){
+ radio?.alarm(true)
  alarmId=p.sos
  $('alertBox').showModal()
  clearInterval(timer);ping();timer=setInterval(ping,750)
@@ -88,15 +117,18 @@ function connect(){
  }
 }
 $('alertBox').oncancel=e=>e.preventDefault()
-$('ack').onclick=()=>{clearInterval(timer);$('alertBox').close();send({ack:alarmId})}
+$('ack').onclick=()=>{clearInterval(timer);$('alertBox').close();radio?.alarm(false);send({ack:alarmId})}
 $('sos').onclick=()=>{
  if(!online)return report('SOS nicht gesendet. Keine Verbindung!')
+ radio?.interrupt()
  pending=crypto.randomUUID()
  send({sos:pending});report('SOS ausgelöst · Empfang noch unbestätigt')
 }
-$('stop').onclick=()=>{ended=true;navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
+$('stop').onclick=()=>{ended=true;radio?.disconnect();navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
 $('start').onclick=async()=>{
  try{enable()}catch{report('Ton nicht verfügbar')}
+ // A failed optional script must not prevent location sharing or SOS.
+ if(typeof createRadio==='function') radio=createRadio(ctx,walkie=>send({walkie}),transmitFrame)
  $('home').hidden=true;$('live').hidden=false
  map=L.map('map').setView([51,10],5)
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map)

@@ -7,6 +7,8 @@ const { WebSocketServer } = require('ws')
 // service is started from a different working directory.
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/voice.js', ['voice.js', 'application/javascript']],
+  ['/mic.js', ['mic.js', 'application/javascript']],
   ['/app.js', ['app.js', 'application/javascript']],
   ['/night.svg', ['night.svg', 'image/svg+xml']],
   ['/leaflet.js', ['node_modules/leaflet/dist/leaflet.js', 'application/javascript']],
@@ -47,7 +49,15 @@ hub.on('connection',s=>{
  let room,key,peer=()=>room?.find(x=>x!==s)
  s.alive=true
  s.on('pong',()=>s.alive=true)
- s.on('message',buf=>{
+ s.on('message',(buf,binary)=>{
+ if(binary){
+   // A voice frame holds 24 ms of PCM plus the AES-GCM nonce and tag.
+   // Drop delayed audio so it cannot build up ahead of an SOS.
+   const target=peer()
+   if(target?.readyState===1 && target.bufferedAmount<4096 && buf.length===796)
+     target.send(buf,{binary:true})
+   return
+ }
  const msg=buf.toString()
  if(!room){
  if(!/^[a-f0-9]{64}$/.test(msg))return s.close(4001)

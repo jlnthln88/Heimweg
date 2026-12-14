@@ -2,11 +2,36 @@
 <link rel="stylesheet" href="/leaflet.css">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#142744;font:16px/1.5 system-ui}main{max-width:490px;margin:3vh auto;background:white;border-radius:28px;box-shadow:0 12px 60px #10274614;overflow:hidden}header,.row{display:flex;align-items:center;justify-content:space-between}header{padding:18px 24px;font-size:21px;font-weight:750;letter-spacing:-.8px}header b{display:flex;gap:8px}small{font-size:12px;letter-spacing:0;color:#52637b;background:#eff4f7;padding:6px 11px;border-radius:20px}img{display:block;width:100%}section{padding:22px 24px}h1{font-size:30px;letter-spacing:-1.3px;line-height:1.15;margin:6px 0 12px}p{color:#51617a;margin:8px 0 18px;font-size:15px}button{border:none;background:#006e69;color:white;font:650 16px system-ui;padding:16px;border-radius:15px;width:100%;cursor:pointer;margin:4px 0}button:active{transform:scale(.98)}.light{background:#e8f5f3;color:#00655f}.plain{background:none;color:#405676;font-size:14px;padding:10px}footer{font-size:13px;text-align:center;padding:15px;color:#51617a;border-top:1px solid #eee}#map{height:39dvh;background:#e4edea}.row>div{flex:1;font-size:14px}.row b{display:block;font-size:20px}#sos,dialog button{background:#ce293e;font-size:20px}dialog{border:none;border-radius:23px;max-width:min(90%,400px);color:#ab1630}dialog::backdrop{background:#320616bb}#feedback{font-weight:bold;color:#a21c36}#gps{font-size:13px;margin:8px 0}input{width:100%;padding:10px} @media(max-width:520px){body{background:white}main{margin:0;border-radius:0;box-shadow:none}}
+#live section{padding:16px 22px 10px}
+#radio{margin:4px 0 10px}
+#talk{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;
+ touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#talk>*{pointer-events:none}
+#talk:disabled{background:#edf1f5;color:#465872;cursor:default}
+#talk[data-mode=send]{background:#064d49;box-shadow:0 0 0 3px #8ce2d2}
+#talk[data-mode=listen]{color:#60309b;background:#f0e9fb}
+#talk:is([data-mode=send],[data-mode=listen]) svg{display:none}
+.wave{display:none;align-items:center;gap:3px;height:24px}
+#talk:is([data-mode=send],[data-mode=listen]) .wave{display:flex}
+.wave i{background:currentColor;border-radius:4px;width:3px;height:10px}
+.wave i:nth-child(2n){height:18px;animation-delay:-.3s}
+.wave i:nth-child(3){height:23px;animation-delay:-.5s}
+@media(prefers-reduced-motion:no-preference){
+ .wave i{animation:pulse .6s ease-in-out infinite alternate}
+ @keyframes pulse{to{transform:scaleY(.35)}}
+}
+#voiceHint{font-size:13px;text-align:center;margin:5px 0}
+#voiceHint:empty{display:none}
+@media(max-height:740px){
+ header{padding:11px 18px}#live section{padding:10px 16px}
+ #map{height:clamp(155px,calc(100dvh - 370px),38dvh)}
+ #talk,#sos{min-height:52px;padding:12px}
+}
 </style>
 <main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#007872" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="white" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
 <div id="home"><img src="night.svg" alt="Zwei Menschen auf einem beleuchteten Weg bei Mondschein"><section>
 <h1 id="titleText">Gemeinsam nach Hause</h1>
-<p id="intro">Teile deinen Standort mit einer vertrauten Person. Ihr seht euch live auf der Karte und könnt euch per SOS alarmieren.</p>
+<p id="intro">Teile deinen Standort mit einer vertrauten Person. Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
 <button id="start">Heimweg starten →</button>
 <button class="light" id="test">♫　Alarmton testen</button>
 <p style="font-size:13px;margin-bottom:0">Beim Start wird dein Standort freigegeben. Lass die App offen, den Bildschirm an und den Medienton laut. Der Test spielt einen kurzen, lauten Ton ab.</p>
@@ -14,9 +39,18 @@
 <div hidden id="live"><div id="map"></div><section>
 <div class="row"><div style="color:#006e69">● Ich<b id="mine">– km/h</b></div><div style="color:#7041b5">● Gegenüber<b id="other">– km/h</b></div></div>
 <p id="gps"></p><div id="invite"><button id="share" class="light">Einladungslink teilen</button><input readonly hidden id="linkBox"></div>
+<div id="radio" hidden>
+<button id="talk" disabled aria-pressed="false" aria-describedby="voiceHint">
+<svg width="23" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>
+<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+<span id="talkLabel" aria-live="polite">Walkie-Talkie verbinden …</span>
+</button>
+<p id="voiceHint" role="status"></p>
+</div>
 <div id="feedback" role="alert"></div>
 <button id="sos">SOS · Alarm senden</button>
 <button id="stop" class="plain">Freigabe beenden</button></section></div>
 <footer>Nur zu zweit · Ende-zu-Ende verschlüsselt<br>Kartenabrufe bei OpenStreetMap zeigen den Kartenausschnitt. SOS ruft keinen Rettungsdienst.</footer></main>
 <dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p>Deine Begleitung hat Alarm ausgelöst. Nimm direkt Kontakt auf.</p><button id="ack">Gesehen · Ton stoppen</button></dialog>
-<script src="/leaflet.js"></script><script src="/app.js"></script></html>
+<script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/app.js"></script></html>
