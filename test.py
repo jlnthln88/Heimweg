@@ -1,3 +1,4 @@
+import os
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--mute-audio'])
@@ -6,10 +7,12 @@ with sync_playwright() as p:
   a.set_default_timeout(4000)
   a.on('pageerror',lambda e: print(e))
   a.route('https://tile.openstreetmap.org/**',lambda r:r.abort())
-  a.goto(url)
+  response = a.goto(url)
+  assert response.ok, f"Startseite nicht erreichbar (HTTP {response.status})"
+  assert a.locator('#home img').evaluate('img => img.naturalWidth > 0'), 'Titelbild nicht geladen'
   a.click('#start')
   return a
- a=phone('http://localhost:3000',52)
+ a=phone(os.environ.get('HEIMWEG_TEST_URL', 'http://localhost:3000'),52)
  c=phone(a.evaluate('link'),52.001)
  for t in (a,c):t.wait_for_function('document.querySelectorAll("path.leaflet-interactive").length===2')
  a.click('#sos')
