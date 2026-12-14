@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Heimweg</title>
 <link rel="stylesheet" href="/leaflet.css">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#142744;font:16px/1.5 system-ui}main{max-width:490px;margin:3vh auto;background:white;border-radius:28px;box-shadow:0 12px 60px #10274614;overflow:hidden}header,.row{display:flex;align-items:center;justify-content:space-between}header{padding:18px 24px;font-size:21px;font-weight:750;letter-spacing:-.8px}header b{display:flex;gap:8px}small{font-size:12px;letter-spacing:0;color:#52637b;background:#eff4f7;padding:6px 11px;border-radius:20px}img{display:block;width:100%}section{padding:22px 24px}h1{font-size:30px;letter-spacing:-1.3px;line-height:1.15;margin:6px 0 12px}p{color:#51617a;margin:8px 0 18px;font-size:15px}button{border:none;background:#006e69;color:white;font:650 16px system-ui;padding:16px;border-radius:15px;width:100%;cursor:pointer;margin:4px 0}button:active{transform:scale(.98)}.light{background:#e8f5f3;color:#00655f}.plain{background:none;color:#405676;font-size:14px;padding:10px}footer{font-size:13px;text-align:center;padding:15px;color:#51617a;border-top:1px solid #eee}#map{height:39dvh;background:#e4edea}.row>div{flex:1;font-size:14px}.row b{display:block;font-size:20px}#sos,dialog button{background:#ce293e;font-size:20px}dialog{border:none;border-radius:23px;max-width:min(90%,400px);color:#ab1630}dialog::backdrop{background:#320616bb}#feedback{font-weight:bold;color:#a21c36}#gps{font-size:13px;margin:8px 0}input{width:100%;padding:10px} @media(max-width:520px){body{background:white}main{margin:0;border-radius:0;box-shadow:none}}
+*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#142744;font:16px/1.5 system-ui}main{max-width:490px;margin:3vh auto;background:white;border-radius:28px;box-shadow:0 12px 60px #10274614;overflow:hidden}header,.row{display:flex;align-items:center;justify-content:space-between}header{padding:18px 24px;font-size:21px;font-weight:750;letter-spacing:-.8px}header b{display:flex;gap:8px}small{font-size:12px;letter-spacing:0;color:#52637b;background:#eff4f7;padding:6px 11px;border-radius:20px}img{display:block;width:100%}section{padding:22px 24px}h1{font-size:30px;letter-spacing:-1.3px;line-height:1.15;margin:6px 0 12px}p{color:#51617a;margin:8px 0 18px;font-size:15px}button{border:none;background:#006e69;color:white;font:650 16px system-ui;padding:16px;border-radius:15px;width:100%;cursor:pointer;margin:4px 0}button:active{transform:scale(.98)}.light{background:#e8f5f3;color:#00655f}.plain{background:none;color:#405676;font-size:14px;padding:10px}footer{font-size:13px;text-align:center;padding:15px;color:#51617a;border-top:1px solid #eee}#map{height:clamp(155px,100dvh - 465px,39dvh);background:#e4edea}.row>div{flex:1;font-size:14px}.row b{display:block;font-size:20px}#sos,#alertBox button{background:#ce293e;font-size:20px}dialog{border:none;border-radius:23px;max-width:min(90%,400px);padding:22px;color:#142744}#alertBox{color:#ab1630}dialog::backdrop{background:#320616bb}#feedback{font-weight:bold;color:#a21c36}#gps{font-size:13px;margin:8px 0}input{width:100%;padding:10px} @media(max-width:520px){body{background:white}main{margin:0;border-radius:0;box-shadow:none}}
 #live section{padding:16px 22px 10px}
 #radio{margin:4px 0 10px}
 #talk{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;
@@ -24,20 +24,56 @@
 #voiceHint:empty{display:none}
 @media(max-height:740px){
  header{padding:11px 18px}#live section{padding:10px 16px}
- #map{height:clamp(155px,calc(100dvh - 370px),38dvh)}
+ #map{height:clamp(155px,calc(100dvh - 440px),38dvh)}
  #talk,#sos{min-height:52px;padding:12px}
+}
+.notice{background:#fff4d8;color:#70420a;display:flex;align-items:center;gap:12px;
+ padding:10px 20px;font-size:14px;line-height:1.35}
+.notice svg{flex:none}
+.notice strong{font-weight:720;display:block}
+.power{color:#485973;font-size:13px;font-variant-numeric:tabular-nums}
+.row{align-items:flex-start}
+.power .value:not([hidden]){display:flex;align-items:center;gap:7px;min-height:26px}
+.power .value[data-low],#editBattery[data-low]{color:#b52131;font-weight:700}
+.power .value[data-level]:before{content:"";width:18px;height:10px;box-sizing:border-box;
+ border:1.5px solid;border-radius:3px;box-shadow:4px 0 0 -3px;
+ background:linear-gradient(to right,currentColor var(--level),transparent var(--level)) content-box;padding:1px}
+.power .stamp{display:block;font-size:12px;line-height:1.25}
+#editBattery{margin:0;padding:0;min-height:32px;text-align:left;width:auto;font-size:13px;
+ color:#00655f;background:none;text-decoration:underline;text-underline-offset:3px}
+#editBattery:not([hidden]){display:flex}
+#batteryForm h2{margin:0;font-size:21px}
+#batteryForm label{font-size:14px;font-weight:650}
+#percent{font-size:18px;border:1px solid #8794a5;border-radius:10px;margin:6px 0 12px}
+#batteryForm .actions{display:flex;gap:6px}
+@media(max-width:360px){
+ .notice{font-size:13px;padding:8px 14px;gap:9px}
+ .power,#editBattery{font-size:12px}
+ .power .stamp{font-size:11px}
 }
 </style>
 <main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#007872" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="white" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
+<aside class="notice" role="note">
+<svg aria-hidden="true" width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+<rect x="3" y="1.5" width="16" height="23" rx="3"/><path d="M11 7v6m0 3v.2M9 21h4"/></svg>
+<span><strong>Bildschirm nicht schließen,</strong> sonst keine Standortübertragung.</span>
+</aside>
 <div id="home"><img src="night.svg" alt="Zwei Menschen auf einem beleuchteten Weg bei Mondschein"><section>
 <h1 id="titleText">Gemeinsam nach Hause</h1>
-<p id="intro">Teile deinen Standort mit einer vertrauten Person. Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
+<p id="intro">Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
+<p style="font-size:14px">Du teilst deinen Standort und, wenn verfügbar, deinen Akkustand mit deiner Begleitung.</p>
 <button id="start">Heimweg starten →</button>
 <button class="light" id="test">♫　Alarmton testen</button>
-<p style="font-size:13px;margin-bottom:0">Beim Start wird dein Standort freigegeben. Lass die App offen, den Bildschirm an und den Medienton laut. Der Test spielt einen kurzen, lauten Ton ab.</p>
+<p style="font-size:13px;margin-bottom:0">Lass die App im Vordergrund und den Bildschirm entsperrt. Schalte den Medienton ein. Der Testton ist laut.</p>
 </section></div>
 <div hidden id="live"><div id="map"></div><section>
-<div class="row"><div style="color:#006e69">● Ich<b id="mine">– km/h</b></div><div style="color:#7041b5">● Gegenüber<b id="other">– km/h</b></div></div>
+<div class="row">
+<div style="color:#006e69">● Ich<b id="mine">– km/h</b>
+<div class="power" id="ownPower"><span id="ownBattery" class="value">Akku –</span>
+<button id="editBattery" hidden>Akku angeben</button><span class="stamp"></span></div></div>
+<div style="color:#7041b5">● Gegenüber<b id="other">– km/h</b>
+<div class="power" id="peerPower"><span id="peerBattery" class="value">Akku –</span><span class="stamp"></span></div></div>
+</div>
 <p id="gps"></p><div id="invite"><button id="share" class="light">Einladungslink teilen</button><input readonly hidden id="linkBox"></div>
 <div id="radio" hidden>
 <button id="talk" disabled aria-pressed="false" aria-describedby="voiceHint">
@@ -52,5 +88,16 @@
 <button id="sos">SOS · Alarm senden</button>
 <button id="stop" class="plain">Freigabe beenden</button></section></div>
 <footer>Nur zu zweit · Ende-zu-Ende verschlüsselt<br>Kartenabrufe bei OpenStreetMap zeigen den Kartenausschnitt. SOS ruft keinen Rettungsdienst.</footer></main>
+<dialog id="batteryDialog" aria-labelledby="batteryTitle">
+<form id="batteryForm">
+<h2 id="batteryTitle">Akkustand angeben</h2>
+<p>Dein Browser gibt den Akkustand nicht frei. Du kannst ihn für diesen Heimweg von Hand eintragen. Der Wert wird mit Uhrzeit geteilt und bleibt unverändert, bis du ihn aktualisierst.</p>
+<label for="percent">Akku in Prozent</label>
+<input id="percent" type="number" inputmode="numeric" min="0" max="100" step="1" required placeholder="0–100">
+<button type="submit">Übernehmen</button>
+<div class="actions"><button type="button" class="plain" id="cancelBattery">Abbrechen</button>
+<button type="button" class="plain" id="clearBattery" hidden>Wert löschen</button></div>
+</form>
+</dialog>
 <dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p>Deine Begleitung hat Alarm ausgelöst. Nimm direkt Kontakt auf.</p><button id="ack">Gesehen · Ton stoppen</button></dialog>
 <script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/app.js"></script></html>

@@ -7,7 +7,7 @@ history.replaceState(null,'','/')
 if(invited){
  $('titleText').textContent='Heimweg zu zweit'
  $('start').textContent='Standort teilen & beitreten'
- $('intro').textContent='Tritt nur bei, wenn du der Person vertraust, die dir den Link geschickt hat. Ihr seht dann gegenseitig euren Standort.'
+ $('intro').textContent='Tritt nur bei, wenn du der Person vertraust, die dir den Link geschickt hat.'
 }
 let ctx,timer,ws,online=false,key,room,map,watch,own,remote,lastFix,seen,alarmId,pending,ended=false
 let radio, pairing = 0
@@ -53,12 +53,85 @@ async function send(data){
  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(data)))
  if(online&&session===pairing&&socket.readyState===1)socket.send(btoa(String.fromCharCode(...iv,...new Uint8Array(bytes))))
 }
+// The last reading exists only for this session. A manual value keeps its
+// original timestamp, even when a phone reconnects.
+let battery = null
+function showBattery(reading, self) {
+ const manual = Number.isSafeInteger(reading?.manualAt) &&
+   Number.isFinite(new Date(reading.manualAt).getTime())
+ const valid = Number.isInteger(reading?.percent) && reading.percent >= 0 && reading.percent <= 100
+ const editable = self && (!valid || manual)
+ const output = $(self ? 'ownBattery' : 'peerBattery')
+ const value = editable ? $('editBattery') : output
+ if (self) {
+   output.hidden = editable
+   $('editBattery').hidden = !editable
+ }
+ const stamp = $(self ? 'ownPower' : 'peerPower').querySelector('.stamp')
+ stamp.textContent = ''
+ value.classList.add('value')
+ value.toggleAttribute('data-level', valid)
+ value.toggleAttribute('data-low', valid && reading.percent <= 20 && !reading.charging)
+ if (!valid) {
+   value.textContent = self ? 'Akku angeben' : (online ? 'Keine Akkuangabe' : 'Akku –')
+   return
+ }
+ value.style.setProperty('--level', reading.percent + '%')
+ value.textContent = 'Akku ' + reading.percent + ' %' + (reading.charging && !manual ? ' · lädt' : '')
+ if (manual) {
+   stamp.textContent = 'Manuell · ' + new Date(reading.manualAt).toLocaleTimeString('de-DE', {
+     hour:'2-digit', minute:'2-digit'
+   })
+ }
+}
+
+function updateBattery(reading) {
+ battery = reading
+ showBattery(battery, true)
+ if (online) send({battery})
+}
+
+async function startBattery() {
+ if (!navigator.getBattery) return updateBattery(null)
+ try {
+   const manager = await navigator.getBattery()
+   function refresh() {
+     const {level, charging} = manager
+     if (!Number.isFinite(level) || level < 0 || level > 1) return updateBattery(null)
+     updateBattery({percent: Math.round(level * 100), charging})
+   }
+   manager.addEventListener('levelchange', refresh)
+   manager.addEventListener('chargingchange', refresh)
+   refresh()
+ } catch {
+   updateBattery(null)
+ }
+}
+
+$('editBattery').onclick = () => {
+ $('percent').value = battery?.percent ?? ''
+ $('clearBattery').hidden = !battery
+ $('batteryDialog').showModal()
+ $('percent').focus()
+}
+$('batteryForm').onsubmit = event => {
+ event.preventDefault()
+ updateBattery({percent: $('percent').valueAsNumber, manualAt: Date.now()})
+ $('batteryDialog').close()
+}
+$('cancelBattery').onclick = () => $('batteryDialog').close()
+$('clearBattery').onclick = () => {
+ updateBattery(null)
+ $('batteryDialog').close()
+}
+
 function clearPeer(){
  online=false
  pairing++
  radio?.disconnect()
  remote?.remove();remote=null
  $('other').textContent='– km/h'
+ showBattery(null, false)
  $('invite').hidden=invited
  if(pending)report('Verbindung verloren. SOS unbestätigt!')
 }
@@ -87,7 +160,7 @@ function connect(){
  }
  socket.onmessage=async({data})=>{
  if(data==='ready'||data==='offline'){clearPeer();$('statusText').textContent='Warte auf Verbindung';return}
- if(data==='online'){online=true;$('invite').hidden=true;$('statusText').textContent='● Verbunden';radio?.connect();transmit();return}
+ if(data==='online'){online=true;$('invite').hidden=true;$('statusText').textContent='● Verbunden';radio?.connect();send({battery});transmit();return}
  const session=pairing
  if (data instanceof ArrayBuffer) {
    if (!online || data.byteLength !== 796) return
@@ -102,9 +175,11 @@ function connect(){
  const b=Uint8Array.from(atob(data),c=>c.charCodeAt(0))
  const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))
  if(!online||socket!==ws||session!==pairing)return
+ if('battery' in p)showBattery(p.battery, false)
  if(typeof p.walkie==='boolean') radio?.peer(p.walkie)
  if(p.xy){draw(p,false);seen-=p.age}
  if(p.sos){
+ $('batteryDialog').close()
  radio?.alarm(true)
  alarmId=p.sos
  $('alertBox').showModal()
@@ -130,6 +205,8 @@ $('start').onclick=async()=>{
  // A failed optional script must not prevent location sharing or SOS.
  if(typeof createRadio==='function') radio=createRadio(ctx,walkie=>send({walkie}),transmitFrame)
  $('home').hidden=true;$('live').hidden=false
+ window.scrollTo(0, 0)
+ startBattery()
  map=L.map('map').setView([51,10],5)
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map)
  const raw=Uint8Array.from(secret.match(/../g),v=>parseInt(v,16))

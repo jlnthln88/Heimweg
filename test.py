@@ -6,7 +6,7 @@ import tempfile
 import wave
 from playwright.sync_api import sync_playwright, expect
 
-def phone(browser, url, latitude):
+def phone(browser, url, latitude, automatic=False):
     page = browser.new_page(viewport=dict(width=375, height=800), has_touch=True,
                             permissions=['geolocation','microphone'],
                             geolocation=dict(latitude=latitude, longitude=13))
@@ -31,10 +31,19 @@ def phone(browser, url, latitude):
             return stream
         }
     """)
+    if automatic:
+        page.add_init_script("""
+            window.batteryTest = Object.assign(new EventTarget(), {level: 0.81, charging: false})
+            Object.defineProperty(navigator, 'getBattery', {value: async () => batteryTest})
+        """)
+    else:
+        page.add_init_script("Object.defineProperty(navigator, 'getBattery', {value: undefined})")
     response = page.goto(url)
     assert response.ok, f"Startseite nicht erreichbar (HTTP {response.status})"
     assert page.locator('#home img').evaluate('img => img.naturalWidth > 0')
+    expect(page.locator('.notice')).to_have_text('Bildschirm nicht schließen, sonst keine Standortübertragung.')
     page.click('#start')
+    expect(page.locator('.notice')).to_be_visible()
     return page
 
 
@@ -63,13 +72,38 @@ def talk(sender, receiver):
     print('Audio and microphone release OK', flush=True)
 
 
+def check_battery(a, b):
+    expect(a.locator('#ownBattery')).to_have_text('Akku 81 %')
+    expect(b.locator('#peerBattery')).to_have_text('Akku 81 %')
+    a.evaluate("batteryTest.level = 0.17; batteryTest.dispatchEvent(new Event('levelchange'))")
+    expect(b.locator('#peerBattery')).to_have_text('Akku 17 %')
+    expect(b.locator('#peerBattery')).to_have_attribute('data-low', '')
+    a.evaluate("batteryTest.charging = true; batteryTest.dispatchEvent(new Event('chargingchange'))")
+    expect(b.locator('#peerBattery')).to_have_text('Akku 17 % · lädt')
+    expect(a.locator('#peerBattery')).to_have_text('Keine Akkuangabe')
+    b.click('#editBattery')
+    b.fill('#percent', '105')
+    b.click('#batteryForm [type=submit]')
+    expect(b.locator('#batteryDialog')).to_be_visible()
+    b.fill('#percent', '64')
+    b.click('#batteryForm [type=submit]')
+    expect(a.locator('#peerBattery')).to_have_text('Akku 64 %')
+    expect(a.locator('#peerPower .stamp')).to_contain_text('Manuell')
+    b.click('#editBattery')
+    b.click('#clearBattery')
+    expect(a.locator('#peerBattery')).to_have_text('Keine Akkuangabe')
+    expect(a.locator('#peerPower .stamp')).to_be_empty()
+    print('Battery and screen notice OK', flush=True)
+
+
 def check_session(browser):
-    a = phone(browser, os.environ.get('HEIMWEG_TEST_URL','http://localhost:3000'), 52)
+    a = phone(browser, os.environ.get('HEIMWEG_TEST_URL','http://localhost:3000'), 52, automatic=True)
     b = phone(browser, a.evaluate('link'), 52.001)
     for page in (a, b):
         expect(page.locator('path.leaflet-interactive')).to_have_count(2, timeout=10000)
         expect(page.locator('#talk')).to_have_attribute('data-mode', 'idle')
         assert page.evaluate('mics.length === 0')
+    check_battery(a, b)
     talk(a, b)
     talk(b, a)
     hold(b)
@@ -85,6 +119,7 @@ def check_session(browser):
     b.click('#stop')
     a.get_by_text('Warte auf Verbindung').wait_for()
     check_mic_off(a)
+    expect(a.locator('#peerBattery')).to_have_text('Akku –')
     a.mouse.up()
     print('SOS and disconnect during speech OK', flush=True)
 
