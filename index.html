@@ -1,15 +1,71 @@
 <!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Heimweg</title>
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0e1722">
 <link rel="stylesheet" href="/leaflet.css">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#142744;font:16px/1.5 system-ui}main{max-width:490px;margin:3vh auto;background:white;border-radius:28px;box-shadow:0 12px 60px #10274614;overflow:hidden}header,.row{display:flex;align-items:center;justify-content:space-between}header{padding:18px 24px;font-size:21px;font-weight:750;letter-spacing:-.8px}header b{display:flex;gap:8px}small{font-size:12px;letter-spacing:0;color:#52637b;background:#eff4f7;padding:6px 11px;border-radius:20px}img{display:block;width:100%}section{padding:22px 24px}h1{font-size:30px;letter-spacing:-1.3px;line-height:1.15;margin:6px 0 12px}p{color:#51617a;margin:8px 0 18px;font-size:15px}button{border:none;background:#006e69;color:white;font:650 16px system-ui;padding:16px;border-radius:15px;width:100%;cursor:pointer;margin:4px 0}button:active{transform:scale(.98)}.light{background:#e8f5f3;color:#00655f}.plain{background:none;color:#405676;font-size:14px;padding:10px}footer{font-size:13px;text-align:center;padding:15px;color:#51617a;border-top:1px solid #eee}#map{height:clamp(155px,100dvh - 465px,39dvh);background:#e4edea}.row>div{flex:1;font-size:14px}.row b{display:block;font-size:20px}#sos,#alertBox button{background:#ce293e;font-size:20px}dialog{border:none;border-radius:23px;max-width:min(90%,400px);padding:22px;color:#142744}#alertBox{color:#ab1630}dialog::backdrop{background:#320616bb}#feedback{font-weight:bold;color:#a21c36}#gps{font-size:13px;margin:8px 0}input{width:100%;padding:10px} @media(max-width:520px){body{background:white}main{margin:0;border-radius:0;box-shadow:none}}
+:root{
+ color-scheme:dark;--page:#070d14;--surface:#0e1722;--raised:#192737;
+ --text:#dce6f1;--sub:#a7b9cd;--line:#253549;--mint:#66dbc4;
+ --lilac:#c4a4ff;--amber:#f0c687;--red:#ff95a2;
+ background:var(--page);color:var(--text);font:16px/1.5 system-ui
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{max-width:490px;margin:3vh auto;background:var(--surface);border-radius:28px;
+ box-shadow:0 12px 60px #0005;overflow:hidden}
+header,.row{display:flex;align-items:center;justify-content:space-between}
+header{padding:18px 24px;font-size:21px;font-weight:750;letter-spacing:-.8px}
+header b{display:flex;align-items:center;gap:8px}
+small{font-size:12px;letter-spacing:0;color:var(--sub);background:var(--raised);padding:6px 11px;border-radius:20px}
+img{display:block;width:100%}
+#home>img{filter:brightness(.7) saturate(.88)}
+section{padding:22px 24px}
+h1{font-size:30px;letter-spacing:-1.3px;line-height:1.15;margin:6px 0 12px}
+p{color:var(--sub);margin:8px 0 18px;font-size:15px}
+button{border:none;background:#09695e;color:#eefbf7;font:650 16px system-ui;
+ padding:16px;border-radius:15px;width:100%;cursor:pointer;margin:4px 0}
+button:active{transform:scale(.98)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.light{background:#163334;color:#9be3d3}
+.plain{background:none;color:var(--sub);font-size:14px;padding:10px}
+footer{font-size:13px;text-align:center;padding:15px;color:var(--sub);border-top:1px solid var(--line)}
+#map{height:clamp(155px,100dvh - 465px,39dvh);background:#101b28}
+/* Only tint map tiles. Keep the two location markers and attribution legible. */
+#map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.84) contrast(.91) saturate(.62)}
+#map .leaflet-control-zoom a,#map .leaflet-tooltip{background:var(--raised);color:var(--text);border-color:#394e64}
+#map .leaflet-control-zoom a.leaflet-disabled{color:#8b9caf}
+#map .leaflet-tooltip::before{display:none}
+#map .leaflet-control-attribution{background:#0e1722ed;color:var(--sub)}
+#map .leaflet-control-attribution a{color:var(--mint)}
+.row>div{flex:1;font-size:14px;color:var(--mint)}
+.row>div+div{color:var(--lilac)}
+.row b{display:block;font-size:20px}
+#sos,#alertBox button{background:#b12441;color:#fff4f5;font-size:20px}
+dialog{border:1px solid var(--line);border-radius:23px;max-width:min(90%,400px);
+ padding:22px;background:var(--surface);color:var(--text)}
+#alertBox{color:var(--red);background:#27151e;border-color:#91374b}
+#alertBox p{color:#ddc1cd}
+dialog::backdrop{background:#03060bd9}
+#feedback{font-weight:bold;color:var(--red)}
+#gps{font-size:13px;margin:8px 0}
+input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:1px solid #495e75}
+@media(max-width:520px){body{background:var(--surface)}main{margin:0;border-radius:0;box-shadow:none}}
+.tests{display:flex;gap:9px}
+.tests button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;
+ font-size:14px;padding:10px 6px}
+.tests svg{flex:none}
+#lightTest[aria-pressed=true],#lightOff{color:var(--amber);background:#382b1c}
+#lightOff{font-size:15px;min-height:44px;padding:10px}
+#lightHint,#lightState{font-size:14px;color:var(--amber);margin:6px 0}
+#lightHint:empty{display:none}
 #live section{padding:16px 22px 10px}
 #radio{margin:4px 0 10px}
 #talk{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;
  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #talk>*{pointer-events:none}
-#talk:disabled{background:#edf1f5;color:#465872;cursor:default}
-#talk[data-mode=send]{background:#064d49;box-shadow:0 0 0 3px #8ce2d2}
-#talk[data-mode=listen]{color:#60309b;background:#f0e9fb}
+#talk:disabled{background:var(--raised);color:var(--sub);cursor:default}
+#talk[data-mode=send]{background:#08544c;box-shadow:0 0 0 2px var(--mint)}
+#talk[data-mode=listen]{color:#d5beff;background:#30234b}
 #talk:is([data-mode=send],[data-mode=listen]) svg{display:none}
 .wave{display:none;align-items:center;gap:3px;height:24px}
 #talk:is([data-mode=send],[data-mode=listen]) .wave{display:flex}
@@ -27,24 +83,24 @@
  #map{height:clamp(155px,calc(100dvh - 440px),38dvh)}
  #talk,#sos{min-height:52px;padding:12px}
 }
-.notice{background:#fff4d8;color:#70420a;display:flex;align-items:center;gap:12px;
+.notice{background:#2c231a;color:var(--amber);display:flex;align-items:center;gap:12px;
  padding:10px 20px;font-size:14px;line-height:1.35}
 .notice svg{flex:none}
 .notice strong{font-weight:720;display:block}
-.power{color:#485973;font-size:13px;font-variant-numeric:tabular-nums}
+.power{color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
 .row{align-items:flex-start}
 .power .value:not([hidden]){display:flex;align-items:center;gap:7px;min-height:26px}
-.power .value[data-low],#editBattery[data-low]{color:#b52131;font-weight:700}
+.power .value[data-low],#editBattery[data-low]{color:var(--red);font-weight:700}
 .power .value[data-level]:before{content:"";width:18px;height:10px;box-sizing:border-box;
  border:1.5px solid;border-radius:3px;box-shadow:4px 0 0 -3px;
  background:linear-gradient(to right,currentColor var(--level),transparent var(--level)) content-box;padding:1px}
 .power .stamp{display:block;font-size:12px;line-height:1.25}
 #editBattery{margin:0;padding:0;min-height:32px;text-align:left;width:auto;font-size:13px;
- color:#00655f;background:none;text-decoration:underline;text-underline-offset:3px}
+ color:var(--mint);background:none;text-decoration:underline;text-underline-offset:3px}
 #editBattery:not([hidden]){display:flex}
 #batteryForm h2{margin:0;font-size:21px}
 #batteryForm label{font-size:14px;font-weight:650}
-#percent{font-size:18px;border:1px solid #8794a5;border-radius:10px;margin:6px 0 12px}
+#percent{font-size:18px;border:1px solid #50677d;border-radius:10px;margin:6px 0 12px}
 #batteryForm .actions{display:flex;gap:6px}
 @media(max-width:360px){
  .notice{font-size:13px;padding:8px 14px;gap:9px}
@@ -52,7 +108,7 @@
  .power .stamp{font-size:11px}
 }
 </style>
-<main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#007872" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="white" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
+<main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#59d3ba" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="#0b2228" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
 <aside class="notice" role="note">
 <svg aria-hidden="true" width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
 <rect x="3" y="1.5" width="16" height="23" rx="3"/><path d="M11 7v6m0 3v.2M9 21h4"/></svg>
@@ -63,15 +119,22 @@
 <p id="intro">Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
 <p style="font-size:14px">Du teilst deinen Standort und, wenn verfügbar, deinen Akkustand mit deiner Begleitung.</p>
 <button id="start">Heimweg starten →</button>
-<button class="light" id="test">♫　Alarmton testen</button>
+<div class="tests">
+<button class="light" id="test"><span aria-hidden="true">♫</span> Alarmton testen</button>
+<button class="light" id="lightTest" aria-pressed="false">
+<svg aria-hidden="true" width="17" height="19" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h14v4l-4 4v8H7v-8l-4-4zM3 10h14M10 1v2M3 1l2 2M17 1l-2 2"/></svg>
+<span id="lightTestLabel">SOS-Licht testen</span></button>
+</div>
+<p role="status" id="lightHint"></p>
 <p style="font-size:13px;margin-bottom:0">Lass die App im Vordergrund und den Bildschirm entsperrt. Schalte den Medienton ein. Der Testton ist laut.</p>
+<p style="font-size:13px;margin-bottom:0">SOS schaltet nach Möglichkeit dein Kameralicht ein. Probiere es vorab 3 Sekunden lang aus. Dafür ist Kamerazugriff nötig. Die App speichert und sendet keine Bilder.</p>
 </section></div>
 <div hidden id="live"><div id="map"></div><section>
 <div class="row">
-<div style="color:#006e69">● Ich<b id="mine">– km/h</b>
+<div>● Ich<b id="mine">– km/h</b>
 <div class="power" id="ownPower"><span id="ownBattery" class="value">Akku –</span>
 <button id="editBattery" hidden>Akku angeben</button><span class="stamp"></span></div></div>
-<div style="color:#7041b5">● Gegenüber<b id="other">– km/h</b>
+<div>● Gegenüber<b id="other">– km/h</b>
 <div class="power" id="peerPower"><span id="peerBattery" class="value">Akku –</span><span class="stamp"></span></div></div>
 </div>
 <p id="gps"></p><div id="invite"><button id="share" class="light">Einladungslink teilen</button><input readonly hidden id="linkBox"></div>
@@ -86,6 +149,10 @@
 </div>
 <div id="feedback" role="alert"></div>
 <button id="sos">SOS · Alarm senden</button>
+<div id="lightPanel" hidden>
+<p id="lightState" role="status"></p>
+<button id="lightOff" hidden>Licht ausschalten</button>
+</div>
 <button id="stop" class="plain">Freigabe beenden</button></section></div>
 <footer>Nur zu zweit · Ende-zu-Ende verschlüsselt<br>Kartenabrufe bei OpenStreetMap zeigen den Kartenausschnitt. SOS ruft keinen Rettungsdienst.</footer></main>
 <dialog id="batteryDialog" aria-labelledby="batteryTitle">

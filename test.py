@@ -17,6 +17,7 @@ def phone(browser, url, latitude, automatic=False):
     page.add_init_script("""
         window.framesPlayed = 0
         window.mics = []
+        window.torchTest = {calls: 0, on: false, deny: false}
         const start = AudioBufferSourceNode.prototype.start
         AudioBufferSourceNode.prototype.start = function(...args) {
             start.apply(this,args)
@@ -26,6 +27,17 @@ def phone(browser, url, latitude, automatic=False):
         }
         const mic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
         navigator.mediaDevices.getUserMedia = async options => {
+            if (options.video) {
+                torchTest.calls++
+                if (torchTest.deny) throw new DOMException('Denied', 'NotAllowedError')
+                const track = {
+                    getCapabilities: () => ({torch: true}),
+                    getSettings: () => ({torch: torchTest.on}),
+                    async applyConstraints({advanced}) { torchTest.on = advanced[0].torch },
+                    stop() { torchTest.on = false }
+                }
+                return {getTracks: () => [track], getVideoTracks: () => [track]}
+            }
             const stream = await mic(options)
             window.mics.push(...stream.getAudioTracks())
             return stream
@@ -42,6 +54,13 @@ def phone(browser, url, latitude, automatic=False):
     assert response.ok, f"Startseite nicht erreichbar (HTTP {response.status})"
     assert page.locator('#home img').evaluate('img => img.naturalWidth > 0')
     expect(page.locator('.notice')).to_have_text('Bildschirm nicht schließen, sonst keine Standortübertragung.')
+    assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
+    if automatic:
+        page.click('#lightTest')
+        expect(page.locator('#lightHint')).to_contain_text('Lichttest läuft')
+        assert page.evaluate('torchTest.on')
+        page.click('#lightTest')
+        assert not page.evaluate('torchTest.on')
     page.click('#start')
     expect(page.locator('.notice')).to_be_visible()
     return page
@@ -111,9 +130,20 @@ def check_session(browser):
     b.wait_for_selector('#ack')
     check_mic_off(b)
     b.mouse.up()
+    expect(a.locator('#lightState')).to_contain_text('SOS-Licht aktiv')
+    assert a.evaluate('torchTest.on')
+    assert b.evaluate('torchTest.calls') == 0
+    a.click('#lightOff')
+    assert not a.evaluate('torchTest.on')
     a.get_by_text('SOS auf dem anderen Gerät eingegangen.').wait_for()
     b.click('#ack')
     a.get_by_text('SOS persönlich bestätigt.').wait_for()
+    expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
+    b.evaluate('torchTest.deny = true')
+    b.click('#sos')
+    expect(b.locator('#lightState')).to_contain_text('Kamerazugriff fehlt')
+    a.click('#ack')
+    b.get_by_text('SOS persönlich bestätigt.').wait_for()
     expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
     hold(a)
     b.click('#stop')

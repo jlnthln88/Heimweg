@@ -136,9 +136,9 @@ function clearPeer(){
  if(pending)report('Verbindung verloren. SOS unbestätigt!')
 }
 function draw(p,self){
- const color=self?'#00756e':'#7541bb'
+ const color=self?'#66dbc4':'#c4a4ff'
  let marker=self?own:remote
- if(!marker)marker=L.circleMarker(p.xy,{radius:11,color:'white',weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindTooltip(self?'Ich':'Gegenüber')
+ if(!marker)marker=L.circleMarker(p.xy,{radius:11,color:'#071620',weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindTooltip(self?'Ich':'Gegenüber')
  marker.setLatLng(p.xy)
  if(self)own=marker
  else{remote=marker;seen=Date.now()}
@@ -191,16 +191,116 @@ function connect(){
  if(p.ack&&p.ack===pending){pending=null;report('SOS persönlich bestätigt.')}
  }
 }
+// The torch is a local accessory to SOS. No incoming message can request
+// camera access and no camera track is ever attached to a player or sender.
+function createSosLight() {
+ let current = null
+ const unsupported = 'Kein Kameralicht verfügbar. Bei Bedarf die Taschenlampe am Handy einschalten.'
+
+ function show(test, message, active) {
+   if (test) {
+     $('lightHint').textContent = message
+     $('lightTestLabel').textContent = active ? 'Test beenden' : 'SOS-Licht testen'
+     $('lightTest').setAttribute('aria-pressed', String(active))
+   } else {
+     $('lightPanel').hidden = !message
+     $('lightState').textContent = message
+     $('lightOff').hidden = !active
+   }
+ }
+
+ function stop(message = '') {
+   const job = current
+   if (!job) return
+   current = null
+   clearTimeout(job.timer)
+   if (job.track) {
+     job.track.onended = null
+     // Releasing the camera also switches off the continuous LED.
+     job.stream.getTracks().forEach(track => track.stop())
+   }
+   show(job.test, message, false)
+ }
+
+ async function start(test) {
+   if (current) return
+   const devices = navigator.mediaDevices
+   if (!devices?.getUserMedia || document.hidden) {
+     show(test, unsupported, false)
+     return
+   }
+   const job = current = {test}
+   show(test, 'Kameralicht wird angefordert …', true)
+   job.timer = setTimeout(() => {
+     if (current === job) stop('Kameralicht nicht gestartet. Bitte erneut versuchen.')
+   }, 30000)
+   try {
+     const stream = await devices.getUserMedia({
+       video: {facingMode: {exact: 'environment'}}, audio: false
+     })
+     // Permission may arrive after stopping, leaving or starting another test.
+     const track = stream.getVideoTracks()[0]
+     if (current !== job || document.hidden || !track) {
+       stream.getTracks().forEach(t => t.stop())
+       if (current === job) stop(unsupported)
+       return
+     }
+     job.stream = stream
+     job.track = track
+     track.onended = () => {
+       if (current === job) stop('Kameralicht wurde unterbrochen.')
+     }
+     const torch = track.getCapabilities?.().torch
+     if (!(torch === true || (Array.isArray(torch) && torch.includes(true)))) {
+       stop(unsupported)
+       return
+     }
+     await track.applyConstraints({advanced: [{torch: true}]})
+     if (current !== job) return
+     if (track.readyState === 'ended' || track.getSettings?.().torch === false) {
+       stop(unsupported)
+       return
+     }
+     clearTimeout(job.timer)
+     show(test, test ? 'Lichttest läuft · 3 Sekunden' : 'SOS-Licht aktiv · bis zu 60 Sekunden', true)
+     job.timer = setTimeout(() => {
+       if (current === job) stop(test ? 'Lichttest beendet.' : 'SOS-Licht ausgeschaltet.')
+     }, test ? 3000 : 60000)
+   } catch (error) {
+     if (current !== job) return
+     stop(error.name === 'NotAllowedError' ?
+       'Kamerazugriff fehlt. Das Licht bleibt aus. Erlaube die Kamera in den Website-Einstellungen.' :
+       unsupported)
+   }
+ }
+
+ $('lightTest').onclick = () => current ? stop('Lichttest beendet.') : start(true)
+ $('lightOff').onclick = () => stop('SOS-Licht ausgeschaltet.')
+ document.addEventListener('visibilitychange', () => {
+   if (document.hidden) stop('Kameralicht ausgeschaltet.')
+ })
+ window.addEventListener('pagehide', () => stop())
+ return {stop, activate: () => start(false)}
+}
+const sosLight = createSosLight()
+
 $('alertBox').oncancel=e=>e.preventDefault()
 $('ack').onclick=()=>{clearInterval(timer);$('alertBox').close();radio?.alarm(false);send({ack:alarmId})}
 $('sos').onclick=()=>{
- if(!online)return report('SOS nicht gesendet. Keine Verbindung!')
  radio?.interrupt()
- pending=crypto.randomUUID()
- send({sos:pending});report('SOS ausgelöst · Empfang noch unbestätigt')
+ if (online && ws?.readyState === 1) {
+   pending=crypto.randomUUID()
+   send({sos:pending})
+   report('SOS ausgelöst · Empfang noch unbestätigt')
+ } else {
+   report('SOS nicht gesendet. Keine Verbindung!')
+ }
+ // Do not wait for camera permission before notifying the other phone.
+ sosLight.activate()
 }
-$('stop').onclick=()=>{ended=true;radio?.disconnect();navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
+$('stop').onclick=()=>{ended=true;sosLight.stop();radio?.disconnect();navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
 $('start').onclick=async()=>{
+ sosLight.stop()
  try{enable()}catch{report('Ton nicht verfügbar')}
  // A failed optional script must not prevent location sharing or SOS.
  if(typeof createRadio==='function') radio=createRadio(ctx,walkie=>send({walkie}),transmitFrame)
