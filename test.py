@@ -1,4 +1,4 @@
-"""Two independent phones with simulated GPS and a synthetic microphone."""
+"""Three independent phones with simulated GPS and a synthetic microphone."""
 import math
 import os
 import struct
@@ -6,7 +6,9 @@ import tempfile
 import wave
 from playwright.sync_api import sync_playwright, expect
 
-def phone(browser, url, latitude, automatic=False):
+def phone(browser, latitude, automatic=False, name=''):
+    # Never send test GPS, microphone input or alarms to a public group.
+    url = 'http://localhost:' + str(int(os.environ.get('PORT','3000')))
     page = browser.new_page(viewport=dict(width=375, height=800), has_touch=True,
                             permissions=['geolocation','microphone'],
                             geolocation=dict(latitude=latitude, longitude=13))
@@ -15,6 +17,12 @@ def phone(browser, url, latitude, automatic=False):
     page.route('https://tile.openstreetmap.org/**', lambda route: route.abort())
     # Count decoded non-silent frames scheduled for playback and track mic release.
     page.add_init_script("""
+        window.WebSocket = class extends WebSocket {
+            constructor(...args) {
+                super(...args)
+                window.testSocket = this
+            }
+        }
         window.framesPlayed = 0
         window.audioStarts = []
         const mediaPlay = HTMLMediaElement.prototype.play
@@ -62,7 +70,7 @@ def phone(browser, url, latitude, automatic=False):
         """)
     else:
         page.add_init_script("Object.defineProperty(navigator, 'getBattery', {value: undefined})")
-    response = page.goto(url)
+    response = page.goto(url + ('/?from=old#' + 'a'*64 if automatic else ''))
     assert response.ok, f"Startseite nicht erreichbar (HTTP {response.status})"
     assert page.locator('#home img').evaluate('img => img.naturalWidth > 0')
     expect(page.locator('.notice')).to_have_text('Bildschirm nicht schließen, sonst keine Standortübertragung.')
@@ -73,7 +81,34 @@ def phone(browser, url, latitude, automatic=False):
         assert page.evaluate('torchTest.on')
         page.click('#lightTest')
         assert not page.evaluate('torchTest.on')
+    assert page.evaluate('!window.testSocket')
+    expect(page.locator('#publicNotice')).to_contain_text('Öffentliche Gruppe')
+    expect(page.locator('#share')).to_have_count(0)
+    if automatic:
+        page.evaluate('''() => {
+            Object.defineProperty(navigator, 'share', {configurable:true, value:async data => {window.shared = data}})
+        }''')
+        page.click('#inviteApp')
+        assert page.evaluate('shared.url') == url + '/'
+        assert page.evaluate('!window.testSocket')
+        assert 'öffentlich' in page.evaluate('shared.text')
+    if name:
+        page.fill('#nickname', name)
     page.click('#start')
+    if automatic:
+        page.evaluate('''() => {
+            Object.defineProperty(navigator, 'share', {value:undefined})
+            Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async url => {window.copied=url}}})
+        }''')
+        page.click('#inviteApp')
+        expect(page.locator('#inviteHint')).to_contain_text('Adresse kopiert')
+        assert page.evaluate('copied') == url + '/'
+        page.click('#inviteDone')
+        page.evaluate("Object.defineProperty(navigator,'clipboard',{value:undefined})")
+        page.click('#inviteApp')
+        expect(page.locator('#appURL')).to_have_value(url + '/')
+        page.click('#inviteDone')
+        print('Share, copy and manual invitation only use the public address', flush=True)
     expect(page.locator('.notice')).to_be_visible()
     return page
 
@@ -106,25 +141,25 @@ def talk(sender, receiver):
 
 def check_battery(a, b):
     expect(a.locator('#ownBattery')).to_have_text('Akku 81 %')
-    expect(b.locator('#peerBattery')).to_have_text('Akku 81 %')
+    expect(b.locator('.peer .value')).to_have_text('Akku 81 %')
     a.evaluate("batteryTest.level = 0.17; batteryTest.dispatchEvent(new Event('levelchange'))")
-    expect(b.locator('#peerBattery')).to_have_text('Akku 17 %')
-    expect(b.locator('#peerBattery')).to_have_attribute('data-low', '')
+    expect(b.locator('.peer .value')).to_have_text('Akku 17 %')
+    expect(b.locator('.peer .value')).to_have_attribute('data-low', '')
     a.evaluate("batteryTest.charging = true; batteryTest.dispatchEvent(new Event('chargingchange'))")
-    expect(b.locator('#peerBattery')).to_have_text('Akku 17 % · lädt')
-    expect(a.locator('#peerBattery')).to_have_text('Keine Akkuangabe')
+    expect(b.locator('.peer .value')).to_have_text('Akku 17 % · lädt')
+    expect(a.locator('.peer .value')).to_have_text('Keine Akkuangabe')
     b.click('#editBattery')
     b.fill('#percent', '105')
     b.click('#batteryForm [type=submit]')
     expect(b.locator('#batteryDialog')).to_be_visible()
     b.fill('#percent', '64')
     b.click('#batteryForm [type=submit]')
-    expect(a.locator('#peerBattery')).to_have_text('Akku 64 %')
-    expect(a.locator('#peerPower .stamp')).to_contain_text('Manuell')
+    expect(a.locator('.peer .value')).to_have_text('Akku 64 %')
+    expect(a.locator('.peer .stamp')).to_contain_text('Manuell')
     b.click('#editBattery')
     b.click('#clearBattery')
-    expect(a.locator('#peerBattery')).to_have_text('Keine Akkuangabe')
-    expect(a.locator('#peerPower .stamp')).to_be_empty()
+    expect(a.locator('.peer .value')).to_have_text('Keine Akkuangabe')
+    expect(a.locator('.peer .stamp')).to_be_empty()
     print('Battery and screen notice OK', flush=True)
 
 
@@ -142,7 +177,7 @@ def check_alarm_audio(page):
 
 def check_quiet_connection(a, b):
     for page in (a, b):
-        expect(page.locator('#statusText')).to_have_text('● Verbunden', timeout=10000)
+        expect(page.locator('#statusText')).to_have_text('● 2 verbunden', timeout=10000)
         expect(page.locator('#talk')).to_have_attribute('data-mode', 'idle')
         assert page.evaluate('audioStarts') == [], 'Ton beim Verbinden gestartet'
         assert page.evaluate('mics.length === 0')
@@ -176,29 +211,106 @@ def check_blocked_autoplay(a, b):
     }""")
     a.click('#sos')
     b.wait_for_selector('#ack')
-    b.wait_for_function('window.radarPlaying && ctx.state === "running"')
+    for _ in range(50):
+        if b.evaluate('window.radarPlaying && ctx.state === "running"'):
+            break
+        b.wait_for_timeout(100)
+    assert b.evaluate('window.radarPlaying && ctx.state === "running"')
     b.click('#ack')
-    b.wait_for_function('window.radarPlaying === false')
-    a.get_by_text('SOS persönlich bestätigt.').wait_for()
+    for _ in range(50):
+        if not b.evaluate('window.radarPlaying'):
+            break
+        b.wait_for_timeout(100)
+    assert b.evaluate('window.radarPlaying === false')
+    expect(a.locator('#feedback')).to_contain_text('Persönlich bestätigt · Kim')
     a.click('#lightOff')
     b.evaluate("delete document.querySelector('#alarmSound').play")
     print('Web Audio takes over when autoplay is denied and stops on confirmation', flush=True)
 
 
+def check_group(a, b, browser):
+    # The initial simulated GPS measurements can now be over 20 seconds old.
+    a.context.set_geolocation(dict(latitude=52.0001,longitude=13))
+    b.context.set_geolocation(dict(latitude=52.0011,longitude=13))
+    c = phone(browser, 52.002, name='Lou')
+    for page in (a, b, c):
+        expect(page.locator('#statusText')).to_have_text('● 3 verbunden')
+        expect(page.locator('#people article')).to_have_count(3)
+        expect(page.locator('path.leaflet-interactive')).to_have_count(3)
+        assert page.evaluate('audioStarts') == []
+        assert page.evaluate('document.body.scrollWidth <= innerWidth')
+    expect(a.locator('.peer .name')).to_have_text(['Kim','Lou'])
+    assert sorted(c.locator('.peer .name').all_text_contents()) == ['Kim','Sam']
+    hold(c)
+    for listener in (a,b):
+        for _ in range(50):
+            if listener.evaluate('framesPlayed') >= 4:
+                break
+            listener.wait_for_timeout(100)
+        assert listener.evaluate('framesPlayed') >= 4
+        expect(listener.locator('#talkLabel')).to_contain_text('Lou')
+    c.mouse.up()
+    check_mic_off(c)
+    expect(c.locator('#voiceHint')).to_have_attribute('data-kind','arrived')
+    c.click('#sos')
+    for listener in (a,b):
+        expect(listener.locator('#alertFrom')).to_have_text('SOS von Lou')
+        check_alarm_audio(listener)
+    expect(c.locator('#feedback')).to_contain_text('2/2')
+    b.click('#ack')
+    expect(c.locator('#feedback')).to_contain_text('Persönlich bestätigt · Kim')
+    assert a.locator('#alarmSound').evaluate('el => !el.paused')
+    a.click('#ack')
+    expect(c.locator('#feedback')).to_contain_text('Persönlich bestätigt · Sam, Kim')
+    c.click('#stop')
+    for page in (a,b):
+        expect(page.locator('#statusText')).to_have_text('● 2 verbunden')
+        expect(page.locator('path.leaflet-interactive')).to_have_count(2)
+        expect(page.locator('.peer')).to_have_count(1)
+    expect(c.locator('#home')).to_be_visible()
+    print('Group map, live speech, SOS, receipts and leave OK', flush=True)
+
+
 def check_session(browser):
-    a = phone(browser, os.environ.get('HEIMWEG_TEST_URL','http://localhost:3000'), 52, automatic=True)
-    b = phone(browser, a.evaluate('link'), 52.001)
+    a = phone(browser, 52, automatic=True, name='Sam')
+    expect(a.locator('#statusText')).to_have_text('Nur du hier')
+    b = phone(browser, 52.001, name='Kim')
     for page in (a, b):
         expect(page.locator('path.leaflet-interactive')).to_have_count(2, timeout=10000)
     check_quiet_connection(a, b)
-    b.evaluate('ws.close()')
-    expect(a.locator('#statusText')).to_have_text('Warte auf Verbindung')
+    # Keep both WebSockets open and keep server membership intact, but
+    # drop encrypted traffic in one direction, as on a stalled mobile link.
+    b.evaluate("""() => {
+        testSocket.send = function(data) {
+            if (typeof data === "string") WebSocket.prototype.send.call(this, data)
+        }
+    }""")
+    for page in (a,b):
+        expect(page.locator('#alone')).to_be_visible(timeout=14500)
+        expect(page.locator('.peer')).to_have_count(0)
+        expect(page.locator('path.leaflet-interactive')).to_have_count(1)
+    b.evaluate('delete testSocket.send')
+    check_quiet_connection(a,b)
+    print('One-way failure detected on both open sockets and recovered', flush=True)
+    b.evaluate('testSocket.close()')
+    expect(a.locator('#statusText')).to_have_text('Nur du hier')
     check_quiet_connection(a, b)
-    print('Silent join and reconnect OK on both devices', flush=True)
+    b.evaluate("""() => {
+        Object.defineProperty(document,'hidden',{value:true,configurable:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    expect(a.locator('#statusText')).to_have_text('Nur du hier')
+    expect(a.locator('.peer')).to_have_count(0)
+    b.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    check_quiet_connection(a,b)
+    print('Silent join, reconnect and background/resume OK on both devices', flush=True)
     check_simulated_call(a)
     assert b.evaluate('audioStarts') == []
     check_blocked_autoplay(a, b)
     check_battery(a, b)
+    for page in (a,b):
+        page.evaluate('audioStarts.length = 0')
+    check_group(a,b,browser)
     b.evaluate('ctx.suspend()')
     b.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(b.locator('#talk')).to_have_attribute('data-mode','idle')
@@ -219,23 +331,23 @@ def check_session(browser):
     assert b.evaluate('torchTest.calls') == 0
     a.click('#lightOff')
     assert not a.evaluate('torchTest.on')
-    a.get_by_text('SOS auf dem anderen Gerät eingegangen.').wait_for()
+    expect(a.locator('#feedback')).to_contain_text('1/1')
     b.click('#ack')
     assert b.locator('#alarmSound').evaluate('el => el.paused')
-    a.get_by_text('SOS persönlich bestätigt.').wait_for()
+    expect(a.locator('#feedback')).to_contain_text('Persönlich bestätigt · Kim')
     expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
     b.evaluate('torchTest.deny = true')
     b.click('#sos')
     expect(b.locator('#lightState')).to_contain_text('Kamerazugriff fehlt')
     check_alarm_audio(a)
     a.click('#ack')
-    b.get_by_text('SOS persönlich bestätigt.').wait_for()
+    expect(b.locator('#feedback')).to_contain_text('Persönlich bestätigt · Sam')
     expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
     hold(a)
     b.click('#stop')
-    a.get_by_text('Warte auf Verbindung').wait_for()
+    expect(a.locator('#statusText')).to_have_text('Nur du hier')
     check_mic_off(a)
-    expect(a.locator('#peerBattery')).to_have_text('Akku –')
+    expect(a.locator('.peer')).to_have_count(0)
     a.mouse.up()
     print('SOS and disconnect during speech OK', flush=True)
 

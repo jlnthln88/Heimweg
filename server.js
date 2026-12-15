@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws')
 // service is started from a different working directory.
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/group.js', ['group.js', 'application/javascript']],
   ['/call.js', ['call.js', 'application/javascript']],
   ['/voice.js', ['voice.js', 'application/javascript']],
   ['/mic.js', ['mic.js', 'application/javascript']],
@@ -45,45 +46,67 @@ const server = http.createServer((req, res) => {
   })
 })
 
-const rooms=new Map(), hub=new WebSocketServer({server,maxPayload:1024})
-hub.on('connection',s=>{
- let room,key,peer=()=>room?.find(x=>x!==s)
- s.alive=true
- s.on('pong',()=>s.alive=true)
- s.on('message',(buf,binary)=>{
- if(binary){
-   // A voice frame holds 24 ms of PCM plus the AES-GCM nonce and tag.
-   // Drop delayed audio so it cannot build up ahead of an SOS.
-   const target=peer()
-   if(target?.readyState===1 && target.bufferedAmount<4096 && buf.length===796)
-     target.send(buf,{binary:true})
-   return
- }
- const msg=buf.toString()
- if(!room){
- if(!/^[a-f0-9]{64}$/.test(msg))return s.close(4001)
- key=msg
- const list=rooms.get(key)||[]
- if(list.length>=2)return s.close(4002)
- room=list
- room.push(s)
- rooms.set(key,room)
- s.send('ready')
- if(peer())room.forEach(x=>x.send('online'))
- }else if(/^[A-Za-z0-9+/=]+$/.test(msg))peer()?.send(msg)
- })
- s.on('error',()=>s.terminate())
- s.on('close',()=>{
- if(!room)return
- room.splice(room.indexOf(s),1)
- if(room.length)room[0].send('offline')
- else rooms.delete(key)
- })
+// The public group has its own endpoint. Old private sessions must never
+// be upgraded to public sharing. Keep only the live connection directory.
+const hub = new WebSocketServer({server, path:'/gruppe', maxPayload:1024})
+const members = new Map()
+let nextId = 1
+
+function roster() {
+  return Array.from(members, ([id, socket]) => [id, socket.publicKey])
+}
+
+function sync(socket, list) {
+  if (socket.readyState === 1) socket.send(JSON.stringify({self:socket.id, members:list}))
+}
+
+function updateGroup() {
+  const list = roster()
+  for (const member of members.values()) sync(member, list)
+}
+
+hub.on('connection', socket => {
+  socket.lastSeen = Date.now()
+  socket.on('error', () => socket.terminate())
+  socket.on('close', () => {
+    if (members.delete(socket.id)) updateGroup()
+  })
+  socket.on('message', (data, binary) => {
+    if (socket.readyState !== 1) return
+    if (!socket.id) {
+      // Uncompressed P-256 public key, generated anew on each join.
+      if (binary || !/^04[a-f0-9]{128}$/.test(data.toString())) return socket.close(4001)
+      socket.id = nextId++
+      socket.publicKey = data.toString()
+      socket.lastSeen = Date.now()
+      members.set(socket.id, socket)
+      updateGroup()
+      return
+    }
+    if (!binary) {
+      if (data.toString() !== 'here') return socket.close(4001)
+      socket.lastSeen = Date.now()
+      sync(socket, roster())
+      return
+    }
+    // Replace the target with the actual sender. Everything following
+    // the five-byte routing header is an AES-GCM nonce and ciphertext.
+    if (data.length < 34 || data[4] > 1 || (data[4] === 1 && data.length !== 801)) return
+    const target = members.get(data.readUInt32BE(0))
+    if (!target || target === socket || target.readyState !== 1) return
+    if (data[4] === 1 && target.bufferedAmount > 8192) return
+    data.writeUInt32BE(socket.id, 0)
+    target.send(data, {binary:true})
+  })
 })
-setInterval(()=>{for(const s of hub.clients){
- if(!s.alive)s.terminate()
- else{s.alive=false;s.ping()}
-}},5000)
+
+// Require the page itself to respond. Browsers can pong on behalf of a
+// frozen tab long after the person has stopped using the app.
+setInterval(() => {
+  for (const socket of hub.clients) {
+    if (Date.now() - socket.lastSeen > 12000) socket.terminate()
+  }
+}, 2000)
 server.listen(process.env.PORT||3000)
 
 // Don't let a missing decoration break an active session.

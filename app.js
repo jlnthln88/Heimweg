@@ -1,29 +1,7 @@
 const $=id=>document.getElementById(id)
-const hex=b=>Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('')
-const invited=/^#[a-f0-9]{64}$/.test(location.hash)
-const secret=invited?location.hash.slice(1):hex(crypto.getRandomValues(new Uint8Array(32)))
-const link=location.origin+'/#'+secret
-history.replaceState(null,'','/')
-if(invited){
- $('titleText').textContent='Heimweg zu zweit'
- $('start').textContent='Standort teilen & beitreten'
- $('intro').textContent='Tritt nur bei, wenn du der Person vertraust, die dir den Link geschickt hat.'
-}
-let ctx,ws,online=false,key,room,map,watch,own,remote,lastFix,seen,alarmId,pending,ended=false
-let radio, pairing = 0
-const voiceTag = new TextEncoder().encode('heimweg/voice/pcm16/v1')
-async function transmitFrame(frame, valid, sent) {
- const socket = ws
- if (!online || socket.readyState !== 1 || socket.bufferedAmount > 4096) return
- const iv = crypto.getRandomValues(new Uint8Array(12))
- const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:voiceTag}, key, frame)
- if (!valid() || socket !== ws || socket.readyState !== 1) return
- const packet = new Uint8Array(iv.length + encrypted.byteLength)
- packet.set(iv)
- packet.set(new Uint8Array(encrypted), iv.length)
- socket.send(packet)
- sent(hex(iv))
-}
+// Discard private links from previous releases without using their secret.
+if (location.hash || location.search) history.replaceState(null,'','/')
+let ctx, group, radio, map, watch, lastFix, pending, online = false
 function enable(){
  ctx??=new AudioContext()
  return ctx.resume()
@@ -92,7 +70,7 @@ function createAlarm(){
    stop()
    if(job.kind === 'alarm') {
      $('soundRetry').hidden = false
-     send({soundBlocked:alarmId})
+     replyToAlarms('soundBlocked')
    }
    if(job.kind === 'test') $('testHint').textContent = 'Ton konnte nicht starten. Bitte erneut tippen und die Website-Einstellungen prüfen.'
  }
@@ -265,42 +243,57 @@ const simulatedCall = typeof createSimulatedCall === 'function' ? createSimulate
 }) : null
 $('test').addEventListener('click', () => simulatedCall?.finish(), true)
 
-$('share').onclick=async()=>{
- try{
- if(navigator.share)return await navigator.share({title:'Heimweg',url:link})
- await navigator.clipboard.writeText(link)
- $('share').textContent='Link kopiert'
- }catch(e){if(e.name!=='AbortError'){$('linkBox').hidden=false;$('linkBox').value=link;$('linkBox').select()}}
+// Share only the public landing page. Never forward a fragment, a query,
+// a position, a nickname or a session key.
+$('inviteApp').onclick = async () => {
+ const url = location.origin + '/'
+ if (navigator.share) {
+   try {
+     await navigator.share({title:'Heimweg',url,
+       text:'Komm in die öffentliche Heimweg-Gruppe. Wer beitritt, teilt seinen Standort mit allen in der Gruppe.'})
+     return
+   } catch (error) {
+     if (error.name === 'AbortError') return
+   }
+ }
+ let copied = false
+ try {
+   await navigator.clipboard.writeText(url)
+   copied = true
+ } catch {}
+ if ($('alertBox').open || $('callScreen').open) return
+ $('appURL').value = url
+ $('inviteHint').textContent = copied ? 'Adresse kopiert. Du kannst sie jetzt in eine Nachricht einfügen.' :
+   'Kopiere die Adresse und schicke sie als Nachricht weiter.'
+ $('inviteDialog').showModal()
+ if (!copied) $('appURL').select()
 }
+$('appURL').onclick = () => $('appURL').select()
+$('inviteDone').onclick = () => $('inviteDialog').close()
+
 function report(s){$('feedback').textContent=s}
-async function send(data){
- const socket=ws, session=pairing
- if(!online||socket.readyState!==1)return
- const iv=crypto.getRandomValues(new Uint8Array(12))
- const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(data)))
- if(online&&session===pairing&&socket.readyState===1)socket.send(btoa(String.fromCharCode(...iv,...new Uint8Array(bytes))))
-}
 // The last reading exists only for this session. A manual value keeps its
 // original timestamp, even when a phone reconnects.
 let battery = null
-function showBattery(reading, self) {
+function showBattery(reading, peer = null) {
+ const self = !peer
  const manual = Number.isSafeInteger(reading?.manualAt) &&
    Number.isFinite(new Date(reading.manualAt).getTime())
  const valid = Number.isInteger(reading?.percent) && reading.percent >= 0 && reading.percent <= 100
  const editable = self && (!valid || manual)
- const output = $(self ? 'ownBattery' : 'peerBattery')
+ const output = self ? $('ownBattery') : peer.row.querySelector('.value')
  const value = editable ? $('editBattery') : output
  if (self) {
    output.hidden = editable
    $('editBattery').hidden = !editable
  }
- const stamp = $(self ? 'ownPower' : 'peerPower').querySelector('.stamp')
+ const stamp = (self ? $('ownPower') : peer.row).querySelector('.stamp')
  stamp.textContent = ''
  value.classList.add('value')
  value.toggleAttribute('data-level', valid)
  value.toggleAttribute('data-low', valid && reading.percent <= 20 && !reading.charging)
  if (!valid) {
-   value.textContent = self ? 'Akku angeben' : (online ? 'Keine Akkuangabe' : 'Akku –')
+   value.textContent = self ? 'Akku angeben' : 'Keine Akkuangabe'
    return
  }
  value.style.setProperty('--level', reading.percent + '%')
@@ -314,8 +307,8 @@ function showBattery(reading, self) {
 
 function updateBattery(reading) {
  battery = reading
- showBattery(battery, true)
- if (online) send({battery})
+ showBattery(battery)
+ if (online) group.send({battery})
 }
 
 async function startBattery() {
@@ -352,76 +345,170 @@ $('clearBattery').onclick = () => {
  $('batteryDialog').close()
 }
 
-function clearPeer(){
- online=false
- pairing++
- radio?.disconnect()
- remote?.remove();remote=null
- $('other').textContent='– km/h'
- showBattery(null, false)
- $('invite').hidden=invited
- if(pending)report('Verbindung verloren. SOS unbestätigt!')
+const palette = ['#c4a4ff','#ffc175','#86c5ff','#ff91ac','#dcdf78']
+const me = {name:'Ich', color:'#66dbc4'}
+const incoming = new Map()
+const label = peer => peer === me ? 'Ich' : peer.name || 'Person ' + peer.id
+
+function makeRow(peer) {
+ const row = $('personTemplate').content.firstElementChild.cloneNode(true)
+ peer.row = row
+ row.style.setProperty('--person',peer.color)
+ row.style.order = peer.id
+ row.querySelector('.num').textContent = peer.id
+ row.querySelector('.name').textContent = label(peer)
+ $('people').append(row)
 }
-function draw(p,self){
- const color=self?'#66dbc4':'#c4a4ff'
- let marker=self?own:remote
- if(!marker)marker=L.circleMarker(p.xy,{radius:11,color:'#071620',weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindTooltip(self?'Ich':'Gegenüber')
- marker.setLatLng(p.xy)
- if(self)own=marker
- else{remote=marker;seen=Date.now()}
- $(self?'mine':'other').textContent=(p.speed==null?'–':p.speed.toFixed(1).replace('.',','))+' km/h'
- if(own&&remote)map.fitBounds([own.getLatLng(),remote.getLatLng()],{padding:[35,35],maxZoom:17})
- else map.setView(p.xy,16)
+
+function joined(peer,profile) {
+ peer.name = typeof profile.name === 'string' ? profile.name.slice(0,20) : ''
+ peer.color = palette[(peer.id-1)%palette.length]
+ makeRow(peer)
+ transmit(peer)
 }
-function transmit(){
- if(lastFix&&Date.now()-lastFix.time<20000)send({...lastFix,age:Date.now()-lastFix.time})
-}
-function connect(){
- const socket=ws=new WebSocket(location.origin.replace(/^http/,'ws')+'/')
- socket.binaryType='arraybuffer'
- socket.onopen=()=>socket.send(room)
- socket.onclose=e=>{
- clearPeer()
- $('statusText').textContent=e.code===4002?'Sitzung voll':'Getrennt'
- if(!ended&&e.code!==4002)setTimeout(connect,1800)
+
+function left(peer) {
+ if (peer.marker) {
+   peer.marker.remove()
+   peer.marker = null
+   frameGroup()
  }
- socket.onmessage=async({data})=>{
- if(data==='ready'||data==='offline'){clearPeer();$('statusText').textContent='Warte auf Verbindung';return}
- if(data==='online'){online=true;$('invite').hidden=true;$('statusText').textContent='● Verbunden';radio?.connect();send({battery});transmit();return}
- const session=pairing
- if (data instanceof ArrayBuffer) {
-   if (!online || data.byteLength !== 796) return
-   try {
-     const frame=await crypto.subtle.decrypt({
-       name:'AES-GCM',iv:data.slice(0,12),additionalData:voiceTag
-     },key,data.slice(12))
-     if (session===pairing && socket===ws && online) radio?.play(frame,hex(data.slice(0,12)))
-   } catch { /* Ignore damaged or unauthenticated audio. */ }
-   return
- }
- const b=Uint8Array.from(atob(data),c=>c.charCodeAt(0))
- const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))
- if(!online||socket!==ws||session!==pairing)return
- if('battery' in p)showBattery(p.battery, false)
- if(typeof p.voiceReceipt==='string')radio?.confirm(p.voiceReceipt)
- if(typeof p.walkie==='boolean') radio?.peer(p.walkie)
- if(p.xy){draw(p,false);seen-=p.age}
- if(p.sos){
- simulatedCall?.finish()
- $('batteryDialog').close()
- $('outputDialog').close()
- radio?.alarm(true)
- alarmId=p.sos
- $('alertBox').showModal()
- send({received:alarmId})
- vibrateSOS(true)
- alarm.play('alarm')
- }
- if(p.received&&p.received===pending)report('SOS auf dem anderen Gerät eingegangen.')
- if(p.soundBlocked && p.soundBlocked===pending)report('SOS angekommen, aber der Alarmton konnte nicht starten.')
- if(p.ack&&p.ack===pending){pending=null;report('SOS persönlich bestätigt.')}
+ peer.row?.remove()
+ peer.walkie = false
+ const recipient = pending?.recipients.get(peer)
+ if (recipient && !recipient.ack) {
+   recipient.gone = true
+   showDelivery()
  }
 }
+
+function setGroupStatus(id, peers, candidates) {
+ if (me.id !== id) {
+   me.id = id
+   $('selfId').textContent = id || '–'
+   if (me.marker && id) me.marker.setTooltipContent(String(id))
+ }
+ const connected = peers.length > 0
+ const header = $('statusText')
+ const state = document.hidden ? 'Pausiert' : navigator.onLine === false ? 'Offline' :
+   !id ? 'Verbinde …' : connected ? '● ' + (peers.length+1) + ' verbunden' :
+   candidates ? 'Prüfe Verbindung …' : 'Nur du hier'
+ if (header.textContent !== state) header.textContent = state
+ header.classList.toggle('connected',connected)
+ $('alone').hidden = connected
+ if (online !== connected) {
+   online = connected
+   if (online) radio?.connect()
+   else radio?.disconnect()
+ }
+ updateVoice()
+}
+
+function updateVoice() {
+ if (online) radio?.peer(group.active().some(p => p.walkie))
+}
+
+function draw(person,fix) {
+ if (!Array.isArray(fix?.xy) || fix.xy.length !== 2 ||
+     !fix.xy.every(Number.isFinite) || Math.abs(fix.xy[0]) > 90 || Math.abs(fix.xy[1]) > 180) return
+ const age = fix.age ?? 0
+ if (!Number.isFinite(age) || age < 0 || age >= 20000) return
+ person.seen = Date.now() - age
+ const speed = Number.isFinite(fix.speed) && fix.speed >= 0 && fix.speed < 1000 ?
+   fix.speed.toFixed(1).replace('.',',') : '–'
+ person.row.querySelector('.speed').textContent = speed + ' km/h'
+ if (person.marker) {
+   if (person.marker.getLatLng().equals(fix.xy)) return
+   person.marker.setLatLng(fix.xy)
+ } else {
+   person.marker = L.circleMarker(fix.xy,{radius:13,color:'#071620',weight:2,
+     fillColor:person.color,fillOpacity:1}).addTo(map)
+   person.marker.bindTooltip(String(person.id || '–'),{permanent:true,direction:'center',className:'markerId'})
+ }
+ frameGroup()
+}
+
+function frameGroup() {
+ const points = [me,...group.active()].filter(p => p.marker).map(p => p.marker.getLatLng())
+ if (points.length > 1) map.fitBounds(points,{padding:[25,25],maxZoom:17})
+ else if (points.length) map.setView(points[0],16)
+}
+
+function transmit(peer) {
+ if (!lastFix || Date.now()-lastFix.time >= 20000) return
+ const fix = {xy:lastFix.xy,speed:lastFix.speed,age:Date.now()-lastFix.time}
+ if (peer) group.sendTo(peer,fix)
+ else group.send(fix)
+}
+
+function showDelivery() {
+ const recipients = [...pending.recipients.values()]
+ const received = recipients.filter(r => r.received || r.ack)
+ const confirmed = recipients.filter(r => r.ack)
+ const count = recipients.length
+ const messages = [received.length ? 'SOS empfangen · ' + received.length + '/' + count :
+   'SOS ausgelöst · Empfang noch unbestätigt']
+ if (confirmed.length) messages.push('Persönlich bestätigt · ' + confirmed.map(r => r.name).join(', '))
+ else if (received.length) messages.push('Noch keine persönliche Bestätigung.')
+ for (const r of recipients) {
+   if (r.ack) continue
+   if (r.blocked) messages.push(r.name + ' · Ton blockiert')
+   if (r.gone) messages.push(r.name + ' · Verbindung verloren')
+ }
+ report(messages.join(' · '))
+ if (confirmed.length === count) pending = null
+}
+
+function receive(peer, p) {
+ if (peer.online) {
+   if ('battery' in p) showBattery(p.battery,peer)
+   if (typeof p.voiceReceipt === 'string') radio?.confirm(p.voiceReceipt,label(peer))
+   if (typeof p.walkie === 'boolean' && peer.walkie !== p.walkie) {
+     peer.walkie = p.walkie
+     updateVoice()
+   }
+   if (p.xy) draw(peer,p)
+ }
+ if (typeof p.sos === 'string' && /^[a-f0-9-]{36}$/.test(p.sos)) {
+   const first = !incoming.size
+   incoming.set(peer,p.sos)
+   $('alertFrom').textContent = 'SOS von ' + [...incoming.keys()].map(label).join(', ')
+   group.sendTo(peer,{received:p.sos})
+   if (first) {
+     simulatedCall?.finish()
+     $('batteryDialog').close()
+     $('outputDialog').close()
+     $('inviteDialog').close()
+     radio?.alarm(true)
+     $('alertBox').showModal()
+     vibrateSOS(true)
+     alarm.play('alarm')
+   } else if (!$('soundRetry').hidden) {
+     group.sendTo(peer,{soundBlocked:p.sos})
+   }
+ }
+ const target = pending?.recipients.get(peer)
+ if (!target) return
+ if (p.received === pending.id) target.received = true
+ else if (p.soundBlocked === pending.id) target.blocked = true
+ else if (p.ack === pending.id) target.ack = true
+ else return
+ showDelivery()
+}
+
+function replyToAlarms(field) {
+ for (const [peer,id] of incoming) group.sendTo(peer,{[field]:id})
+}
+
+function createLiveGroup() {
+ return createGroup({
+   status:setGroupStatus, joined, left, receive,
+   audio: (peer,frame,token) => radio?.play(frame,token,label(peer),
+     voiceReceipt => group.sendTo(peer,{voiceReceipt})),
+   profile: () => ({name:me.nickname, battery, walkie:radio?.ready() || false})
+ })
+}
+
 // The torch is a local accessory to SOS. No incoming message can request
 // camera access and no camera track is ever attached to a player or sender.
 function createSosLight() {
@@ -515,53 +602,113 @@ function createSosLight() {
 }
 const sosLight = createSosLight()
 
-$('alertBox').oncancel=e=>e.preventDefault()
-$('ack').onclick=()=>{vibrateSOS(false);alarm.stop();$('alertBox').close();radio?.alarm(false);send({ack:alarmId})}
-$('sos').onclick=()=>{
+$('alertBox').oncancel = event => event.preventDefault()
+$('ack').onclick = () => {
+ vibrateSOS(false)
+ alarm.stop()
+ $('alertBox').close()
+ radio?.alarm(false)
+ replyToAlarms('ack')
+ incoming.clear()
+}
+$('sos').onclick = () => {
  simulatedCall?.finish()
  radio?.interrupt()
- if (online && ws?.readyState === 1) {
-   pending=crypto.randomUUID()
-   send({sos:pending})
-   report('SOS ausgelöst · Empfang noch unbestätigt')
+ const peers = group.active()
+ if (peers.length) {
+   pending = {id:crypto.randomUUID(),recipients:new Map(peers.map(p => [p,{name:label(p)}]))}
+   group.send({sos:pending.id})
+   showDelivery()
  } else {
-   report('SOS nicht gesendet. Keine Verbindung!')
+   report('SOS nicht gesendet. Niemand verbunden!')
  }
- // Do not wait for camera permission before notifying the other phone.
+ // Do not wait for camera permission before notifying the group.
  sosLight.activate()
 }
-$('stop').onclick=()=>{ended=true;simulatedCall?.finish();alarm.stop();sosLight.stop();radio?.disconnect();navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
-$('start').onclick=async()=>{
+
+function endSharing() {
+ group.stop()
+ vibrateSOS(false)
+ simulatedCall?.finish()
+ alarm.stop()
+ sosLight.stop()
+ radio?.disconnect()
+ clearInterval(refreshGPS)
+ if (watch != null) navigator.geolocation?.clearWatch(watch)
+ location.replace('/')
+}
+$('stop').onclick = $('leaveAlert').onclick = endSharing
+
+let refreshGPS
+function followPosition() {
+ clearInterval(refreshGPS)
+ if (watch != null) navigator.geolocation?.clearWatch(watch)
+ lastFix = null
+ if (document.hidden) return
+ $('gps').textContent = 'Suche Standort …'
+ const update = ({coords:c,timestamp}) => {
+   if (document.hidden || watch !== current) return
+   // Some WebKit providers return microseconds instead of milliseconds.
+   if (timestamp > 1e14) timestamp /= 1000
+   const now = Date.now()
+   timestamp = Math.min(now,timestamp)
+   if (!Number.isFinite(timestamp) || now - timestamp >= 20000 ||
+       (lastFix && timestamp < lastFix.time)) return
+   const xy = [c.latitude,c.longitude]
+   let speed = c.speed == null ? null : c.speed*3.6
+   if (speed === null && lastFix && timestamp > lastFix.time+3000) {
+     speed = L.latLng(xy).distanceTo(lastFix.xy)*3600/(timestamp-lastFix.time)
+   }
+   lastFix = {xy,speed,time:timestamp}
+   draw(me,{...lastFix,age:now-timestamp})
+   transmit()
+   $('gps').textContent = 'GPS ±'+Math.round(c.accuracy)+' m'
+ }
+ const failed = () => { $('gps').textContent = 'Kein GPS. Standortfreigabe prüfen.' }
+ const current = watch = navigator.geolocation?.watchPosition(update,failed,
+   {enableHighAccuracy:true,timeout:15000})
+ // A stationary phone may receive no watch updates. Ask for a fresh fix
+ // instead of extending the lifetime of an old measurement.
+ refreshGPS = setInterval(() => {
+   if (!document.hidden && lastFix && Date.now()-lastFix.time > 10000) {
+     navigator.geolocation?.getCurrentPosition(update,failed,{enableHighAccuracy:true,timeout:7000})
+   }
+ },12000)
+ navigator.wakeLock?.request('screen').catch(()=>{})
+}
+
+// Only the new, explicitly public join screen can start this connection.
+$('start').onclick = () => {
+ if (group || !$('publicNotice') || typeof createGroup !== 'function') return
  simulatedCall?.finish()
  $('liveActions').prepend($('simulate'))
  sosLight.stop()
- // The join gesture may resume the audio context, but must never start a sound.
  alarm.stop()
- try{enable().catch(()=>{})}catch{report('Walkie-Talkie nicht verfügbar')}
- // A failed optional script must not prevent location sharing or SOS.
- if(typeof createRadio==='function') radio=createRadio(ctx,send,transmitFrame)
- $('home').hidden=true;$('live').hidden=false
- window.scrollTo(0, 0)
+ try { enable().catch(()=>{}) } catch { report('Walkie-Talkie nicht verfügbar') }
+ me.nickname = $('nickname').value.trim().slice(0,20)
+ me.row = $('self')
+ group = createLiveGroup()
+ if (typeof createRadio === 'function') radio = createRadio(ctx,group.send,group.sendAudio)
+ $('home').hidden = true
+ $('live').hidden = false
+ $('outputOpen').before($('inviteApp'))
+ $('statusText').hidden = false
+ $('statusText').textContent = 'Verbinde …'
+ window.scrollTo(0,0)
  startBattery()
- map=L.map('map').setView([51,10],5)
+ map = L.map('map').setView([51,10],5)
  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map)
- const raw=Uint8Array.from(secret.match(/../g),v=>parseInt(v,16))
- key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt'])
- room=hex(await crypto.subtle.digest('SHA-256',raw))
- connect()
- $('gps').textContent='Suche Standort …'
- watch=navigator.geolocation?.watchPosition(({coords:c,timestamp})=>{
- const xy=[c.latitude,c.longitude]
- let speed=c.speed==null?null:c.speed*3.6
- if(speed===null&&lastFix&&timestamp>lastFix.time+3000)speed=L.latLng(xy).distanceTo(lastFix.xy)*3600/(timestamp-lastFix.time)
- lastFix={xy,speed,time:timestamp}
- draw(lastFix,true);transmit()
- $('gps').textContent='GPS ±'+Math.round(c.accuracy)+' m'
- },()=>{$('gps').textContent='Kein GPS. Standortfreigabe prüfen.'},{enableHighAccuracy:true,timeout:15000})
- setInterval(()=>{
- if(remote&&Date.now()-seen>20000){remote.remove();remote=null;$('other').textContent='Kein GPS'}
- if(own&&Date.now()-lastFix.time>20000){own.remove();own=null;$('mine').textContent='Kein GPS'}
- transmit()
+ group.start()
+ followPosition()
+ document.addEventListener('visibilitychange',followPosition)
+ setInterval(() => {
+   for (const person of [me,...group.active()]) {
+     if (!person.marker || Date.now()-person.seen <= 20000) continue
+     person.marker.remove()
+     person.marker = null
+     person.row.querySelector('.speed').textContent = 'Kein GPS'
+     frameGroup()
+   }
+   transmit()
  },2000)
- navigator.wakeLock?.request('screen').catch(()=>{})
 }

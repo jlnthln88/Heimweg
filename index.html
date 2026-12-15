@@ -13,7 +13,7 @@
 body{margin:0}
 main{max-width:490px;margin:3vh auto;background:var(--surface);border-radius:28px;
  box-shadow:0 12px 60px #0005;overflow:hidden}
-header,.row{display:flex;align-items:center;justify-content:space-between}
+header{display:flex;align-items:center;justify-content:space-between}
 header{padding:18px 24px;font-size:21px;font-weight:750;letter-spacing:-.8px}
 header b{display:flex;align-items:center;gap:8px}
 small{font-size:12px;letter-spacing:0;color:var(--sub);background:var(--raised);padding:6px 11px;border-radius:20px}
@@ -37,9 +37,6 @@ footer{font-size:13px;text-align:center;padding:15px;color:var(--sub);border-top
 #map .leaflet-tooltip::before{display:none}
 #map .leaflet-control-attribution{background:#0e1722ed;color:var(--sub)}
 #map .leaflet-control-attribution a{color:var(--mint)}
-.row>div{flex:1;font-size:14px;color:var(--mint)}
-.row>div+div{color:var(--lilac)}
-.row b{display:block;font-size:20px}
 #sos,#alertBox button{background:#b12441;color:#fff4f5;font-size:20px}
 dialog{border:1px solid var(--line);border-radius:23px;max-width:min(90%,400px);
  padding:22px;background:var(--surface);color:var(--text)}
@@ -88,7 +85,39 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 .notice svg{flex:none}
 .notice strong{font-weight:720;display:block}
 .power{color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
-.row{align-items:flex-start}
+:root{--person:var(--mint)}
+#inviteApp{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;
+ width:auto;color:var(--mint);background:#123731;padding:10px 12px;font-size:14px;
+ font-weight:650;line-height:1.3;margin:0;border-radius:12px}
+#inviteApp svg{flex:none}
+.audioRow #inviteApp{font-size:13px;margin-left:auto;padding:10px 4px;background:none}
+#inviteApp .shortLabel,.audioRow #inviteApp .longLabel{display:none}
+.audioRow #inviteApp .shortLabel{display:inline}
+.audioRow #gps{min-width:0;overflow-wrap:anywhere}
+@media(max-width:360px){.audioRow{flex-wrap:wrap}.audioRow #inviteApp{margin-left:0}
+ header #inviteApp .longLabel{display:none}header #inviteApp .shortLabel{display:inline}}
+#inviteDialog h2{margin:0 0 8px;font-size:21px}
+#appURL{font:16px system-ui;border-radius:10px}
+#statusText.connected{color:var(--mint);background:#123731}
+#publicNotice{font-size:14px;line-height:1.45;color:#dce6f1;margin:10px 0 16px}
+#publicNotice strong{color:var(--amber)}
+#nickname{border-radius:11px;margin:0 0 6px;padding:12px 14px;font:inherit}
+#nickname::placeholder{color:var(--sub)}
+#people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;
+ max-height:175px;overflow:auto;align-items:start}
+#people article{min-width:0;font-size:14px;color:var(--person)}
+#people .identity{display:flex;align-items:center;gap:6px;min-width:0}
+.name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.num{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:20px;
+ padding:0 4px;background:var(--person);color:#091725;font-weight:bold;font-size:12px}
+#people .speed{display:block;font-size:19px;margin-top:3px}
+#map .markerId{border:none;background:none;box-shadow:none;padding:0;color:#091725;font:750 13px system-ui}
+#alone{font-size:14px;line-height:1.4;margin:8px 0;color:var(--amber)}
+#feedback{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+#alertFrom{overflow-wrap:anywhere;max-height:20vh;overflow:auto}
+#alertBox #leaveAlert{font-size:14px;margin-top:12px;background:none;color:var(--sub)}
+#talkLabel{overflow-wrap:anywhere}
+
 .power .value:not([hidden]){display:flex;align-items:center;gap:7px;min-height:26px}
 .power .value[data-low],#editBattery[data-low]{color:var(--red);font-weight:700}
 .power .value[data-level]:before{content:"";width:18px;height:10px;box-sizing:border-box;
@@ -164,7 +193,11 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <path id="handset" d="M6.9 2c.7 0 1.2.4 1.4 1l1.2 4.2q.3 1-.5 1.6l-2 1.6a16 16 0 0 0 6.6 6.6l1.6-2q.6-.8 1.6-.5l4.2 1.2c.6.2 1 .7 1 1.4v3.4q0 1.6-1.6 1.5C10.7 21.3 2.7 13.3 2 3.6Q1.9 2 3.5 2Z"/>
 </defs></svg>
-<main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#59d3ba" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="#0b2228" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
+<main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#59d3ba" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="#0b2228" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText" role="status" hidden></small>
+<button type="button" id="inviteApp" aria-label="Zur App einladen">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M19 7v8m-4-4h8"/></svg>
+<span class="longLabel">Zur App einladen</span><span class="shortLabel">Einladen</span></button></header>
 <aside class="notice" role="note">
 <svg aria-hidden="true" width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
 <rect x="3" y="1.5" width="16" height="23" rx="3"/><path d="M11 7v6m0 3v.2M9 21h4"/></svg>
@@ -172,9 +205,9 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 </aside>
 <div id="home"><img src="night.svg" alt="Zwei Menschen auf einem beleuchteten Weg bei Mondschein"><section>
 <h1 id="titleText">Gemeinsam nach Hause</h1>
-<p id="intro">Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
-<p style="font-size:14px">Du teilst deinen Standort und, wenn verfügbar, deinen Akkustand mit deiner Begleitung.</p>
-<button id="start">Heimweg starten →</button>
+<p id="publicNotice"><strong>Öffentliche Gruppe.</strong> Jeder mit der Webadresse kann beitreten, auch Fremde. Alle in der Gruppe sehen deinen genauen Standort, dein Tempo und ggf. deinen Akkustand. Alle hören den Sprechfunk und können SOS senden und empfangen.</p>
+<input id="nickname" aria-label="Spitzname (freiwillig)" maxlength="20" placeholder="Spitzname (freiwillig)" autocomplete="off">
+<button id="start" aria-describedby="publicNotice">Standort teilen &amp; Gruppe beitreten</button>
 <button id="simulate" hidden aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#handset"/></svg><span id="simulateLabel">Anruf simulieren</span><span class="wait">· 7 Sek.</span></button>
 <p style="font-size:13px;margin:8px 0 4px;color:var(--amber)">SOS nutzt die volle App-Lautstärke. Bitte Kopfhörer absetzen.</p>
 <div class="tests">
@@ -189,17 +222,25 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <p style="font-size:13px;margin-bottom:0">SOS schaltet nach Möglichkeit dein Kameralicht ein. Dafür ist Kamerazugriff nötig. Die App speichert und sendet keine Bilder.</p>
 </section></div>
 <div hidden id="live"><div id="map"></div><section>
-<div class="row">
-<div>● Ich<b id="mine">– km/h</b>
+<div id="people" aria-label="Personen in der Gruppe">
+<article id="self">
+<div class="identity"><span class="num" id="selfId">–</span> Ich</div>
+<b class="speed">– km/h</b>
 <div class="power" id="ownPower"><span id="ownBattery" class="value">Akku –</span>
-<button id="editBattery" hidden>Akku angeben</button><span class="stamp"></span></div></div>
-<div>● Gegenüber<b id="other">– km/h</b>
-<div class="power" id="peerPower"><span id="peerBattery" class="value">Akku –</span><span class="stamp"></span></div></div>
+<button id="editBattery" hidden>Akku angeben</button><span class="stamp"></span></div>
+</article>
 </div>
+<template id="personTemplate">
+<article class="peer">
+<div class="identity"><span class="num"></span><span class="name" dir="auto"></span></div>
+<b class="speed">– km/h</b>
+<div class="power"><span class="value">Akku –</span><span class="stamp"></span></div>
+</article>
+</template>
+<p id="alone" role="status">Gerade ist niemand mit dir verbunden. SOS erreicht niemanden.</p>
 <div class="audioRow"><p id="gps"></p>
 <button type="button" class="plain" id="outputOpen" aria-haspopup="dialog">
-<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg>Tonausgabe</button></div><div id="invite"><button id="share" class="light">Einladungslink teilen</button><input readonly hidden id="linkBox"></div>
-<div id="radio" hidden>
+<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg>Tonausgabe</button></div><div id="radio" hidden>
 <button id="talk" disabled aria-pressed="false" aria-describedby="voiceHint">
 <svg width="23" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>
@@ -215,7 +256,7 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <button id="lightOff" hidden>Licht ausschalten</button>
 </div>
 <div id="liveActions"><button id="stop" class="plain">Freigabe beenden</button></div></section></div>
-<footer>Nur zu zweit · Ende-zu-Ende verschlüsselt<br>Kartenabrufe bei OpenStreetMap zeigen den Kartenausschnitt. SOS ruft keinen Rettungsdienst.</footer></main>
+<footer>Öffentliche Gruppe · Keine geprüften Identitäten<br>Kartenabrufe bei OpenStreetMap zeigen den Kartenausschnitt. SOS ruft keinen Rettungsdienst.</footer></main>
 <dialog id="callScreen" aria-labelledby="callerName" aria-describedby="callStatus">
 <button id="callSOS" hidden>SOS senden</button>
 <div class="caller">
@@ -231,6 +272,13 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 </div>
 </dialog>
 <audio id="ringSound" preload="auto" playsinline></audio>
+<dialog id="inviteDialog" aria-labelledby="inviteTitle">
+<h2 id="inviteTitle">Zur App einladen</h2>
+<p id="inviteHint"></p>
+<input id="appURL" readonly aria-label="Webadresse von Heimweg">
+<p>Alle mit der Adresse können der öffentlichen Gruppe beitreten und die Standorte sehen.</p>
+<button id="inviteDone">Fertig</button>
+</dialog>
 <dialog id="outputDialog" aria-labelledby="outputTitle">
 <h2 id="outputTitle">Tonausgabe</h2>
 <p>Der Alarm läuft mit voller App-Lautstärke. Über Bluetooth kann der Ton nur am verbundenen Gerät zu hören sein.</p>
@@ -251,6 +299,6 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <button type="button" class="plain" id="clearBattery" hidden>Wert löschen</button></div>
 </form>
 </dialog>
-<dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p>Deine Begleitung hat Alarm ausgelöst. Nimm direkt Kontakt auf.</p><button id="soundRetry" hidden>Ton blockiert · Zum Abspielen tippen</button><button id="ack">Gesehen · Ton stoppen</button></dialog>
+<dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p id="alertFrom"></p><p>Nimm direkt Kontakt auf.</p><button id="soundRetry" hidden>Ton blockiert · Zum Abspielen tippen</button><button id="ack">Gesehen · Ton stoppen</button><button id="leaveAlert">Gruppe verlassen</button></dialog>
 <audio id="alarmSound" preload="auto" playsinline></audio>
-<script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/call.js"></script><script src="/app.js"></script></html>
+<script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/call.js"></script><script src="/group.js"></script><script src="/app.js"></script></html>

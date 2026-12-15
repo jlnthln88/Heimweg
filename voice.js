@@ -7,7 +7,7 @@ function createRadio(ctx, send, transmitFrame) {
   const hint = document.getElementById('voiceHint')
   const sources = new Set()
   let connected = false, peerReady = null, press = null, muted = false
-  let delivery, lastReceipt = -Infinity
+  let delivery, speaker, lastReceipt = -Infinity
   let moduleReady, endOfAudio = 0, listenTimer, handshakeTimer, listening = false
   const audible = () => ctx?.state === 'running' && !document.hidden
   const canRecord = Boolean((ctx?.audioWorklet || ctx?.createScriptProcessor) && navigator.mediaDevices?.getUserMedia)
@@ -26,7 +26,7 @@ function createRadio(ctx, send, transmitFrame) {
       text = 'Ton aktivieren'
     } else if (listening) {
       mode = 'listen'
-      text = 'Gegenüber spricht …'
+      text = speaker + ' spricht …'
     } else if (!canRecord || !peerReady || muted) {
       mode = 'off'
       text = !canRecord ? 'Nur Zuhören möglich' : peerReady === null ?
@@ -48,12 +48,12 @@ function createRadio(ctx, send, transmitFrame) {
     delivery = null
   }
 
-  function confirm(id){
+  function confirm(id, name){
     if (!delivery?.frames.has(id)) return
     clearTimeout(delivery.timer)
     delivery.frames.clear()
     delivery.received = true
-    notify('Sprachton beim Gegenüber angekommen.', 'arrived')
+    notify('Sprachton angekommen · ' + name, 'arrived')
     if (!press) cancelReceipt()
   }
 
@@ -226,7 +226,7 @@ function createRadio(ctx, send, transmitFrame) {
     paint()
   }
 
-  function play(frame, token) {
+  function play(frame, token, name, receipt) {
     if (!connected || !audible() || muted || frame.byteLength !== 768) return
     // A small playout reserve smooths network jitter. Never queue a long backlog.
     const now = ctx.currentTime
@@ -244,12 +244,13 @@ function createRadio(ctx, send, transmitFrame) {
     source.start(start)
     // Echo a token from a decoded, non-silent packet. This confirms transport,
     // not the listener's physical volume or attention.
-    if ((!listening || now - lastReceipt > 0.25) && pcm.some(x => Math.abs(x) > 32)) {
+    if ((!listening || speaker !== name || now - lastReceipt > 0.25) && pcm.some(x => Math.abs(x) > 32)) {
       lastReceipt = now
-      send({voiceReceipt:token})
+      receipt(token)
     }
     endOfAudio = start + buffer.duration
-    if (!listening) {
+    if (!listening || speaker !== name) {
+      speaker = name
       listening = true
       listeningMode(true)
       hint.textContent = ''
@@ -310,20 +311,22 @@ function createRadio(ctx, send, transmitFrame) {
 
   return {
     play, interrupt, confirm,
+    ready: () => audible() && !muted,
     connect() {
       connected = true
       prepareMic()
       hint.textContent = ''
       handshakeTimer = setTimeout(() => {
-        if (peerReady === null) hint.textContent = 'Bitte auf beiden Handys die aktuelle App öffnen.'
+        if (peerReady === null) hint.textContent = 'Warte auf Audioverbindung …'
       }, 5000)
       availability()
     },
     peer(ready) {
+      if (ready === peerReady) return
       peerReady = ready
       clearTimeout(handshakeTimer)
       if (!ready) release()
-      hint.textContent = ready ? '' : 'Ton beim Gegenüber pausiert.'
+      hint.textContent = ready ? '' : 'Niemand kann gerade zuhören.'
       paint()
     },
     alarm(active) {
