@@ -1,4 +1,4 @@
-"""Three independent phones with simulated GPS and a synthetic microphone."""
+"""Four independent phones with simulated GPS and a synthetic microphone."""
 import math
 import os
 import struct
@@ -12,6 +12,7 @@ def phone(browser, latitude, automatic=False):
     page = browser.new_page(viewport=dict(width=375, height=800), has_touch=True,
                             permissions=['geolocation','microphone'],
                             geolocation=dict(latitude=latitude, longitude=13))
+    page.test_latitude = latitude
     page.set_default_timeout(12000)
     page.on('pageerror', lambda e: print('Page error:', e))
     page.route('https://tile.openstreetmap.org/**', lambda route: route.abort())
@@ -85,7 +86,8 @@ def phone(browser, latitude, automatic=False):
     expect(page.locator('#privacy')).to_contain_text('Private Familiengruppe')
     expect(page.locator('#createFamily')).to_be_visible()
     expect(page.locator('#start')).to_be_hidden()
-    expect(page.locator('#share')).to_have_count(0)
+    expect(page.locator('#joinFamily')).to_be_hidden()
+    expect(page.locator('#pairCode,#pairNumber')).to_have_count(0)
     if automatic:
         page.evaluate('''() => {
             Object.defineProperty(navigator, 'share', {configurable:true, value:async data => {window.shared = data}})
@@ -97,33 +99,46 @@ def phone(browser, latitude, automatic=False):
     return page
 
 
-def family_code(host):
-    expect(host.locator('#pairNumber')).to_be_visible(timeout=12000)
-    code = host.locator('#pairNumber').inner_text().replace(' ','')
-    assert len(code) == 8 and code.isdigit()
-    return code
+def invitation(host):
+    host.evaluate("""() => {
+        window.shared = null
+        Object.defineProperty(navigator,'share',{configurable:true,value:async data => { window.shared = data }})
+    }""")
+    expect(host.locator('#pairShare')).to_be_visible(timeout=12000)
+    host.click('#pairShare')
+    link = host.evaluate('shared.url')
+    assert link.startswith(host.evaluate('location.origin')+'/#familie=')
+    assert 'Einladung annehmen' in host.evaluate('shared.text')
+    return link
 
 
-def request_pair(guest, code):
+def request_pair(guest, link):
+    guest.goto(link)
+    expect(guest.locator('#joinFamily')).to_be_visible()
+    assert guest.evaluate("!location.hash && !group")
+    expect(guest.locator('#start')).to_be_hidden()
     guest.click('#joinFamily')
-    guest.fill('#pairCode', code)
-    guest.click('#pairForm button')
 
 
 def pair(host,guest,deny=False):
     host.click('#addDevice')
-    code = family_code(host)
-    request_pair(guest,code)
-    for page in (host,guest):
-        expect(page.locator('#pairTitle')).to_have_text('Prüfnummer vergleichen')
-    assert host.locator('#pairNumber').inner_text() == guest.locator('#pairNumber').inner_text()
+    link = invitation(host)
+    # Model the phone suspending its socket while sharing via a messenger.
+    host.evaluate("""() => {
+        Object.defineProperty(document,'hidden',{value:true,configurable:true})
+        document.dispatchEvent(new Event('visibilitychange'))
+    }""")
+    request_pair(guest,link)
+    expect(guest.locator('#pairTitle')).to_have_text('Anfrage gesendet',timeout=12000)
+    host.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    expect(host.locator('#pairTitle')).to_have_text('Handy freigeben?',timeout=12000)
     expect(guest.locator('#start')).to_be_hidden()
     assert guest.evaluate('!group && !mics.length && !audioStarts.length')
     if deny:
         host.click('#pairCancel')
         expect(guest.locator('#pairTitle')).to_have_text('Nicht gekoppelt')
         guest.click('#pairCancel')
-        request_pair(guest,code)
+        request_pair(guest,link)
         expect(guest.locator('#pairTitle')).to_have_text('Nicht gekoppelt')
         guest.click('#pairCancel')
         expect(guest.locator('#start')).to_be_hidden()
@@ -134,12 +149,18 @@ def pair(host,guest,deny=False):
     for page in (host,guest):
         page.click('#pairCancel')
     expect(guest.locator('#addDevice')).to_be_hidden()
-    assert host.locator('#familyId').inner_text() == guest.locator('#familyId').inner_text()
+    expect(guest.locator('#start')).to_be_visible()
 
 
 def found(page):
     page.click('#createFamily')
-    family_code(page)
+    expect(page.locator('#pairShare')).to_be_visible(timeout=12000)
+    page.evaluate("""() => {
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url => {window.copied=url}}})
+    }""")
+    page.click('#pairCopy')
+    expect(page.locator('#pairFeedback')).to_contain_text('Einladung kopiert')
+    assert page.evaluate("copied.startsWith(location.origin+'/#familie=')")
     page.click('#pairCancel')
     expect(page.locator('#addDevice')).to_be_visible()
 
@@ -151,6 +172,9 @@ def start(page, name, automatic=False):
     assert page.evaluate('!window.testSocket && !mics.length && !audioStarts.length')
     if name:
         page.fill('#nickname',name)
+    # Browser contexts can have been open for more than 20 seconds during
+    # the invitation scenarios. Simulate a fresh GPS fix when walking starts.
+    page.context.set_geolocation(dict(latitude=page.test_latitude,longitude=13))
     page.click('#start')
     if automatic:
         page.evaluate('''() => {
@@ -165,7 +189,7 @@ def start(page, name, automatic=False):
         page.click('#inviteApp')
         expect(page.locator('#appURL')).to_have_value(url + '/')
         page.click('#inviteDone')
-        print('Share, copy and manual invitation only use the public address', flush=True)
+        print('Generic app sharing only uses the public address', flush=True)
     expect(page.locator('.notice')).to_be_visible()
     return page
 
@@ -388,7 +412,7 @@ def check_session(browser):
     pair(a,b,deny=True)
     pair(a,b)
     pair(a,c)
-    print('Pairing requires approval, a rejected code cannot be reused', flush=True)
+    print('Pairing requires approval, a rejected invitation cannot be reused', flush=True)
     start(outsider,'Sam')
     start(a,'Sam',automatic=True)
     expect(a.locator('#statusText')).to_have_text('Nur du hier')
@@ -396,6 +420,8 @@ def check_session(browser):
     for page in (a, b):
         expect(page.locator('path.leaflet-interactive')).to_have_count(2, timeout=10000)
     check_quiet_connection(a, b)
+    for page in (a,b):
+        page.context.set_geolocation(dict(latitude=page.test_latitude+0.00005,longitude=13))
     # Keep both WebSockets open and keep server membership intact, but
     # drop encrypted traffic in one direction, as on a stalled mobile link.
     b.evaluate("""() => {

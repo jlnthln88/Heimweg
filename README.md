@@ -2,11 +2,11 @@
 
 ## Private Familiengruppe
 
-Öffnet Heimweg auf beiden Handys im Browser, den ihr künftig verwendet. Der Link unter „Zur App einladen“ enthält nur die Webadresse. Er schaltet keinen Zugang frei. Die frühere öffentliche Gruppe ist abgeschaltet.
+Öffnet Heimweg auf beiden Handys im Browser, den ihr künftig verwendet. Bereits gekoppelte Geräte bleiben freigegeben. „App teilen“ verschickt nur die normale Webadresse und gewährt keinen Zugang.
 
-1. Auf dem ersten Handy „Familie gründen“ wählen. Es zeigt einen achtstelligen Code für fünf Minuten. Später gibt es dort „Handy hinzufügen“.
-2. Auf dem zweiten Handy „Mit Code beitreten“ wählen, den Code eingeben und die Anfrage senden. Beide Seiten geöffnet lassen.
-3. Die sechsstelligen Prüfnummern auf beiden Handys vergleichen. Nur wenn sie übereinstimmen und ihr die Anfrage erwartet habt, auf dem ersten Handy „Handy freigeben“ wählen. Unbekannte Anfragen ablehnen.
+1. Auf dem ersten Handy „Familie gründen“ wählen. Für eine bestehende Familie „Handy einladen“ wählen.
+2. Auf „Einladung teilen“ tippen, die Einladung privat an eine Person senden und zu Heimweg zurückkehren. Die Einladung gilt einmalig für fünf Minuten.
+3. Auf dem zweiten Handy den Link direkt im Browser öffnen und „Einladung annehmen“ wählen. Auf dem ersten Handy „Handy freigeben“ antippen. Nur bestätigen, wenn die eingeladene Person gerade beitritt. Bei einer unerwarteten Anfrage „Ablehnen“ wählen und eine neue Einladung senden.
 4. Zum Losgehen auf jedem Handy „Standort teilen & starten“ wählen. Die Kopplung selbst startet weder Standort noch Mikrofon. Ein Spitzname ist freiwillig.
 
 Nur das erste Handy kann neue Geräte zulassen. Ein weiteres Handy kann nach Freigabe mit jedem gekoppelten Gerät der Familie kommunizieren, auch wenn das erste offline ist. Alle aktiven Familiengeräte empfangen den Standort, das Tempo, den verfügbaren Akkustand, den Sprechfunk und SOS. Die Freigabe bestätigt ein bestimmtes Browserprofil. Spitznamen und Personen werden nicht überprüft.
@@ -26,6 +26,8 @@ Auf allen Handys die App im Vordergrund lassen, GPS erlauben und den Medienton e
 ## Betrieb
 
 Node.js 22 oder neuer. Im Projektordner `npm ci` und `npm start` ausführen. Einen einzelnen Node-Webdienst mit HTTPS und WebSocket-Weiterleitung auf PORT (Standard 3000) verwenden. Der Server verwaltet ausschließlich laufende Verbindungen und kurze Kopplungsvorgänge im Arbeitsspeicher. Ein Serverneustart beendet offene Anfragen. Bereits gekoppelte Browser erkennen ihre Familie weiterhin.
+
+Die Einladung enthält ein einmaliges Geheimnis im URL-Fragment. Der Browser entfernt das Fragment aus der Adresszeile und überträgt das Geheimnis nicht an den Heimweg-Server. Die Geräte weisen sich damit per HMAC gegenseitig nach, dass ihre öffentlichen Schlüssel zu dieser Einladung gehören. Die erste Anfrage bindet die Einladung an ein Gerät. Ein Link allein genügt nicht zum Beitritt. Andere Personen mit einer Kopie könnten ebenfalls eine Anfrage stellen. Teilt die Einladung deshalb nur über einen vertrauten Kanal.
 
 Der Browser speichert einen nicht exportierbaren ECDSA-Schlüssel in IndexedDB. Das erste Gerät signiert die Freigabe für den öffentlichen Schlüssel des neuen Geräts. Beim Verbindungsaufbau prüft der Server die Freigabe und eine Signatur über eine frische Zufallszahl, die Familie und den temporären ECDH-Schlüssel. Für jede Familie gibt es eine getrennte Teilnehmerliste. Auch die Browser prüfen die Signaturen vor dem Schlüsselaustausch. Nachrichten einschließlich Sprachnachrichten werden für jedes Gerät mit AES-GCM verschlüsselt. Heimweg speichert weder einen Standortverlauf noch Sprachaufnahmen. Zugang zu einem entsperrten Gerät oder eine manipulierte App können diese Schutzmaßnahmen beeinträchtigen.
 

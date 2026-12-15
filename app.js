@@ -1,6 +1,4 @@
 const $=id=>document.getElementById(id)
-// Discard private links from previous releases without using their secret.
-if (location.hash || location.search) history.replaceState(null,'','/')
 const family = createFamily()
 let ctx, group, radio, map, watch, lastFix, pending, online = false
 function enable(){
@@ -251,7 +249,7 @@ $('inviteApp').onclick = async () => {
  if (navigator.share) {
    try {
      await navigator.share({title:'Heimweg',url,
-       text:'Öffne Heimweg und wähle „Mit Code beitreten“. Für unsere private Familie koppeln wir die Handys einmal gemeinsam.'})
+       text:'Mit Heimweg könnt ihr als private Familie eure Standorte teilen und euch unterwegs begleiten.'})
      return
    } catch (error) {
      if (error.name === 'AbortError') return

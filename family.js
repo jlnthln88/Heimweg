@@ -1,5 +1,5 @@
 // Device identities are non-exportable signing keys scoped to this browser.
-// The founder signs a device certificate only after comparing both displays.
+// Invitations bind two device keys. Only explicit approval issues a certificate.
 function createFamily() {
   const ui = id => document.getElementById(id)
   const encoder = new TextEncoder()
@@ -55,11 +55,16 @@ function createFamily() {
   }
   function showIdentity() {
     const owner = identity?.device === identity?.root
-    ui('familySetup').hidden = !!identity
+    ui('familySetup').hidden = !!identity || !!invitation
+    ui('invitedSetup').hidden = !!identity || !invitation
     ui('familyReady').hidden = !identity
     ui('familyStatus').textContent = ''
     if (!identity) return
-    ui('familyId').textContent = 'Familie · ' + identity.root.slice(-8).toUpperCase()
+    if (invitation) {
+      ui('familyStatus').textContent = 'Dieses Handy gehört schon zu einer Familie. Die bestehende Kopplung bleibt erhalten.'
+      invitation = null
+    }
+    ui('familyId').textContent = owner ? 'Meine Familie' : 'Handy gekoppelt'
     ui('addDevice').hidden = !owner
     ui('deviceRole').textContent = owner ?
       'Dieses Handy gibt neue Geräte frei.' : 'Neue Geräte gibt das Handy frei, auf dem ihr die Familie gegründet habt.'
@@ -91,131 +96,210 @@ function createFamily() {
     }
   }
 
-  function cancel() {
+  // Only the intended browser receives the secret via the URL fragment.
+  // Never send it in an HTTP request, WebSocket payload or generic app share.
+  function readInvitation() {
+    const found = /^#familie=([a-f0-9]{24})\.([a-f0-9]{64})$/.exec(location.hash)
+    if (location.hash || location.search) history.replaceState(null,'','/')
+    return found ? {ticket:found[1],secret:found[2]} : null
+  }
+  let invitation = readInvitation()
+  window.addEventListener('hashchange',() => {
+    const link = readInvitation()
+    if (!link || pairing) return
+    invitation = link
+    if (db) showIdentity()
+  })
+  function proof(role,device) {
+    return encoder.encode(['heimweg:invite:v1',role,device].join(':'))
+  }
+  function cancel(notify = false) {
     const job = pairing
     pairing = null
     if (job) {
       clearTimeout(job.timer)
+      clearTimeout(job.retry)
+      if (notify && job.ws?.readyState === 1) job.ws.send(JSON.stringify({cancel:true}))
       job.ws?.close()
     }
+    ui('pairLink').value = ''
+    ui('pairLink').hidden = true
+    ui('pairFeedback').textContent = ''
   }
   function view(title,hint,options={}) {
     ui('pairTitle').textContent = title
     ui('pairHint').textContent = hint
-    ui('pairForm').hidden = !options.input
-    ui('pairNumber').hidden = !options.number
-    ui('pairNumber').textContent = options.number || ''
+    ui('pairActions').hidden = !options.share
     ui('pairApprove').hidden = !options.approve
     ui('pairCancel').textContent = options.done ? 'Fertig' : options.approve ? 'Ablehnen' : 'Abbrechen'
     if (!dialog.open) dialog.showModal()
   }
   function failed(reason) {
-    cancel()
+    cancel(true)
     const messages = {
-      invalid:'Dieser Code ist ungültig oder schon verbraucht. Fordert einen neuen Code an.',
+      invalid:'Diese Einladung ist nicht mehr gültig. Bitte um eine neue Einladung.',
       limit:'Zu viele Anfragen. Bitte in einer Minute erneut versuchen.',
-      expired:'Der Code ist abgelaufen. Zeigt auf dem ersten Handy einen neuen Code an.',
+      expired:'Die Einladung ist abgelaufen. Schicke vom ersten Handy eine neue Einladung.',
       denied:'Das neue Handy wurde abgelehnt.',
       cancelled:'Das andere Handy hat die Kopplung beendet.',
       storage:'Das Handy konnte die Kopplung nicht speichern. Erlaube Website-Daten im Browser.'
     }
-    view('Nicht gekoppelt',messages[reason] || 'Verbindung unterbrochen. Versucht es bitte mit einem neuen Code.',{done:true})
+    view('Nicht gekoppelt',messages[reason] || 'Verbindung unterbrochen. Versucht es bitte mit einer neuen Einladung.',{done:true})
   }
-  function startPairing(role,code) {
+  async function startPairing(invite) {
     cancel()
+    const job = pairing = {
+      role:invite ? 'request' : 'host',
+      ticket:invite?.ticket || '',
+      secret:invite?.secret || hex(crypto.getRandomValues(new Uint8Array(32)))
+    }
     view('Handys koppeln','Verbindung wird aufgebaut …')
-    const job = pairing = {role,code}
     job.timer = setTimeout(() => { if (pairing === job) failed('expired') },310000)
-    connectPair(job).catch(() => { if (pairing === job) failed('storage') })
+    try {
+      job.local = invite ? await newIdentity() : identity
+      job.key = await crypto.subtle.importKey('raw',bytes(job.secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify'])
+      job.tag = hex(await crypto.subtle.sign('HMAC',job.key,proof(job.role,job.local.device)))
+      if (pairing === job) connectPair(job)
+    } catch { if (pairing === job) failed('storage') }
   }
-  async function connectPair(job) {
+  async function handle(job,ws,msg) {
     const owner = job.role === 'host'
-    const local = owner ? identity : await newIdentity()
-    if (pairing !== job) return
-    const ws = job.ws = new WebSocket(endpoint)
-    ws.onclose = () => { if (pairing === job && !job.saving) failed('cancelled') }
-    ws.onmessage = async ({data}) => {
-      if (pairing !== job) return
-      try {
-        const msg = JSON.parse(data)
-        if (msg.error) return failed(msg.error)
-        if (msg.challenge) {
-          const signature = await sign(local.privateKey,proofText(job.role,msg.challenge,local.device,job.code || ''))
-          if (pairing !== job) return
-          ws.send(JSON.stringify({role:job.role,device:local.device,code:job.code,signature}))
-        } else if (owner && msg.code) {
-          view('Handy hinzufügen','Wählt auf dem zweiten Handy „Mit Code beitreten“ und gebt diesen Code ein. Er gilt einmal für fünf Minuten. Lasst beide Seiten geöffnet.',
-            {number:msg.code.slice(0,4)+' '+msg.code.slice(4)})
-        } else if (msg.match) {
-          const {root,device,nonce} = msg.match
-          if ((owner ? root : device) !== local.device || job.match) return failed('invalid')
-          job.match = msg.match
-          const digest = await crypto.subtle.digest('SHA-256',encoder.encode('heimweg:compare:'+root+device+nonce))
-          if (pairing !== job) return
-          const number = String(new DataView(digest).getUint32(0)%1000000).padStart(6,'0')
-          view('Prüfnummer vergleichen',owner ?
-            'Nur freigeben, wenn auf dem anderen Handy dieselbe Prüfnummer steht und du der Person vertraust.' :
-            'Vergleicht diese Nummer auf beiden Handys. Bei Übereinstimmung auf dem ersten Handy „Handy freigeben“ antippen.',
-            {number:number.slice(0,3)+' '+number.slice(3),approve:owner})
-        } else if (msg.approved && job.match) {
-          job.saving = true
-          const {root,device} = job.match
-          if (!await verify(root,permission(root,device),msg.approved)) return failed('invalid')
-          if (pairing !== job) return
-          if (!owner) await save({...local,root,grant:msg.approved})
-          if (pairing !== job) return
-          cancel()
-          view(owner ? 'Handy freigegeben' : 'Handy gekoppelt',
-            'Künftig reicht auf jedem Handy „Standort teilen & starten“. Nutzt dafür immer diesen Browser.',{done:true})
-        }
-      } catch {
-        if (pairing === job) failed(job.saving ? 'storage' : 'invalid')
+    const {role,local,ticket,tag} = job
+    const current = () => job === pairing && job.ws === ws
+    if (!current()) return
+    if (msg.error) return failed(msg.error)
+    if (msg.challenge) {
+      const signature = await sign(local.privateKey,proofText(role,msg.challenge,local.device,ticket+tag))
+      if (current()) ws.send(JSON.stringify({role,device:local.device,ticket,tag,signature}))
+    } else if (owner && msg.ticket) {
+      if (!/^[a-f0-9]{24}$/.test(msg.ticket) || (ticket && msg.ticket !== ticket)) return failed('invalid')
+      job.ticket = msg.ticket
+      job.url = location.origin + '/#familie=' + job.ticket + '.' + job.secret
+      view('Handy einladen','Teile die Einladung privat mit einer Person. Sie gilt fünf Minuten. Kehre danach hierher zurück, um das Handy freizugeben.',{share:true})
+    } else if (msg.match) {
+      const {root,device,tag:otherTag} = msg.match
+      const valid = (owner ? root : device) === local.device &&
+        await crypto.subtle.verify('HMAC',job.key,bytes(otherTag),
+          proof(owner ? 'request' : 'host',owner ? device : root))
+      if (!current()) return
+      if (!valid) return failed('invalid')
+      job.match = msg.match
+      job.url = null
+      ui('pairLink').value = ''
+      ui('pairFeedback').textContent = ''
+      if (owner && job.grant) {
+        ws.send(JSON.stringify({grant:job.grant}))
+        return
       }
+      view(owner ? 'Handy freigeben?' : 'Anfrage gesendet',owner ?
+        'Ein Handy hat deine Einladung angenommen. Gib es nur frei, wenn die eingeladene Person gerade beitritt.' :
+        'Lass Heimweg geöffnet. Auf dem ersten Handy muss die Anfrage noch bestätigt werden.',{approve:owner})
+    } else if (msg.approved && job.match) {
+      job.saving = true
+      const {root,device} = job.match
+      const valid = await verify(root,permission(root,device),msg.approved)
+      if (!current()) return
+      if (!valid) return failed('invalid')
+      if (!owner) await save({...local,root,grant:msg.approved})
+      if (!current()) return
+      cancel()
+      view(owner ? 'Handy freigegeben' : 'Handy gekoppelt',
+        'Künftig reicht auf jedem Handy „Standort teilen & starten“. Nutzt dafür immer diesen Browser.',{done:true})
     }
   }
-
+  function connectPair(job) {
+    if (job !== pairing || job.saving || job.ws || document.hidden) return
+    clearTimeout(job.retry)
+    const ws = job.ws = new WebSocket(endpoint)
+    // Keep approval behind verification even when both arrive together.
+    let pending = Promise.resolve()
+    ws.onmessage = event => {
+      pending = pending.then(() => handle(job,ws,JSON.parse(event.data))).catch(() => {
+        if (pairing === job && job.ws === ws) failed(job.saving ? 'storage' : 'invalid')
+      })
+    }
+    ws.onclose = () => pending.then(() => {
+      if (pairing !== job || job.ws !== ws || job.saving) return
+      job.ws = null
+      job.retry = setTimeout(() => connectPair(job),1200)
+    })
+  }
+  document.addEventListener('visibilitychange',() => {
+    if (!pairing || pairing.saving) return
+    if (!document.hidden) connectPair(pairing)
+    else if (pairing.ticket && !pairing.match) pairing.ws?.close()
+  })
+  async function copyInvitation(job) {
+    if (!job?.url) return
+    try {
+      await navigator.clipboard.writeText(job.url)
+      if (job === pairing && job.url) ui('pairFeedback').textContent = 'Einladung kopiert. Sende sie jetzt als private Nachricht.'
+    } catch {
+      if (job !== pairing || !job.url) return
+      ui('pairLink').hidden = false
+      ui('pairLink').value = job.url
+      ui('pairLink').select()
+      ui('pairFeedback').textContent = 'Kopiere den Link und sende ihn als private Nachricht.'
+    }
+  }
+  ui('pairShare').onclick = async () => {
+    const job = pairing
+    if (!job?.url) return
+    if (navigator.share) {
+      try {
+        await navigator.share({title:'Heimweg',url:job.url,
+          text:'Ich lade dich zu meiner privaten Heimweg-Familie ein. Öffne den Link im Browser und tippe auf „Einladung annehmen“.'})
+        return
+      } catch (error) {
+        if (error.name === 'AbortError') return
+      }
+    }
+    if (job === pairing) await copyInvitation(job)
+  }
+  ui('pairCopy').onclick = () => copyInvitation(pairing)
+  ui('pairLink').onclick = () => ui('pairLink').select()
   ui('createFamily').onclick = async () => {
-    if (identity) return
-    ui('createFamily').disabled = ui('joinFamily').disabled = true
+    if (identity || invitation) return
+    ui('createFamily').disabled = true
     try {
       const device = await newIdentity()
       await save({...device,root:device.device,grant:''})
-      startPairing('host')
+      startPairing()
     } catch {
       ui('familyStatus').textContent = 'Bitte öffne Heimweg in einem normalen Browser mit erlaubten Website-Daten.'
-    } finally { ui('createFamily').disabled = ui('joinFamily').disabled = false }
+    } finally { ui('createFamily').disabled = false }
   }
   ui('addDevice').onclick = () => {
-    if (identity?.device && identity.device === identity.root) startPairing('host')
+    if (identity?.device && identity.device === identity.root) startPairing()
   }
   ui('joinFamily').onclick = () => {
-    ui('pairCode').value = ''
-    view('Mit Code beitreten','Gib den achtstelligen Code vom ersten Handy ein. Dort findest du ihn unter „Handy hinzufügen“.',{input:true})
-    ui('pairCode').focus()
+    if (identity || !invitation) return
+    const invite = invitation
+    invitation = null
+    showIdentity()
+    startPairing(invite)
   }
-  ui('pairForm').onsubmit = event => {
-    event.preventDefault()
-    const code = ui('pairCode').value.replace(/\s/g,'')
-    if (!identity && /^[0-9]{8}$/.test(code)) startPairing('request',code)
-    else ui('pairHint').textContent = 'Bitte alle acht Ziffern eingeben.'
+  ui('skipInvite').onclick = () => {
+    invitation = null
+    showIdentity()
   }
   ui('pairApprove').onclick = async () => {
     const job = pairing
     if (job?.role !== 'host' || !job.match || job.approving) return
     job.approving = true
     try {
-      const grant = await sign(identity.privateKey,permission(identity.root,job.match.device))
-      if (job === pairing) job.ws.send(JSON.stringify({grant}))
+      job.grant = await sign(identity.privateKey,permission(identity.root,job.match.device))
+      if (job === pairing && job.ws?.readyState === 1) job.ws.send(JSON.stringify({grant:job.grant}))
     } catch { if (job === pairing) failed('invalid') }
   }
   ui('pairCancel').onclick = () => {
-    if (pairing?.role === 'host' && pairing.match && pairing.ws.readyState === 1) {
+    if (pairing?.role === 'host' && pairing.match && pairing.ws?.readyState === 1) {
       pairing.ws.send(JSON.stringify({reject:true}))
-    }
-    cancel()
+      cancel()
+    } else cancel(true)
     dialog.close()
   }
-  dialog.addEventListener('close',cancel)
+  dialog.oncancel = () => cancel(true)
   ui('forgetDevice').onclick = () => ui('forgetDialog').showModal()
   ui('keepDevice').onclick = () => ui('forgetDialog').close()
   ui('confirmForget').onclick = async () => {
@@ -225,7 +309,7 @@ function createFamily() {
       location.replace('/')
     } catch { ui('forgetWarning').textContent = 'Entkoppeln fehlgeschlagen. Bitte erneut versuchen.' }
   }
-  window.addEventListener('pagehide',() => { cancel(); dialog.close() })
+  window.addEventListener('pagehide',() => { cancel(true); dialog.close() })
   load()
   return {endpoint,authenticate,checkPeer,ready:() => !!identity}
 }

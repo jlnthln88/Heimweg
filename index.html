@@ -111,24 +111,23 @@ details[open] summary::before{transform:rotate(45deg);margin-bottom:3px}
 #privacy{padding:14px 16px;background:#10292d;border:1px solid #204247;
  border-radius:17px;font-size:14px;color:var(--text);line-height:1.45}
 .safeTitle{display:flex;align-items:center;gap:7px;color:var(--mint);font-weight:700;font-size:15px}
-#privacy p,#familyOptions p,#familySetup p{font-size:14px;line-height:1.45;margin:8px 0}
+#privacy p,#familyOptions p,#familySetup p,#invitedSetup p{font-size:14px;line-height:1.45;margin:8px 0}
 #privacy p:first-of-type{color:var(--text)}
 #privacy summary,#familyOptions summary{cursor:pointer;color:var(--mint);font-size:13px;font-weight:600;padding:5px 0}
 #familyOptions{margin:4px 0 10px;text-align:center}
 #familyOptions summary{color:var(--sub)}
 #familyStatus{color:var(--amber);font-size:14px}
 #familyStatus:empty{display:none}
-#familySetup{margin:16px 0 4px}
+#familySetup,#invitedSetup{margin:16px 0 4px}
 .familyLine{display:flex;align-items:center;justify-content:space-between;
  gap:4px;min-height:48px;color:var(--sub);font-size:13px}
 #addDevice{width:auto;color:var(--mint);padding:10px 0;font-size:13px}
 #forgetDevice,#confirmForget{color:var(--red)}
 #pairDialog,#forgetDialog,#inviteDialog{width:min(90%,375px)}
 #pairDialog h2,#forgetDialog h2{margin:0 0 10px;font-size:21px}
-#pairNumber,#pairCode{display:block;width:100%;margin:12px 0 20px;
- border:1px solid #356468;border-radius:12px;background:#10292d;color:var(--mint);
- text-align:center;font-size:clamp(23px,7vw,32px);font-weight:700;letter-spacing:2px;
- font-variant-numeric:tabular-nums;padding:13px 4px}
+#pairLink{font:16px system-ui;border-radius:10px;margin:6px 0}
+#pairFeedback{color:var(--mint);font-size:14px}
+#pairFeedback:empty{display:none}
 #pairCancel{margin-bottom:0}
 #nickname{border-radius:11px;margin:0 0 6px;padding:12px 14px;font:inherit}
 #nickname::placeholder{color:var(--sub)}
@@ -223,10 +222,10 @@ details[open] summary::before{transform:rotate(45deg);margin-bottom:3px}
 <path id="handset" d="M6.9 2c.7 0 1.2.4 1.4 1l1.2 4.2q.3 1-.5 1.6l-2 1.6a16 16 0 0 0 6.6 6.6l1.6-2q.6-.8 1.6-.5l4.2 1.2c.6.2 1 .7 1 1.4v3.4q0 1.6-1.6 1.5C10.7 21.3 2.7 13.3 2 3.6Q1.9 2 3.5 2Z"/>
 </defs></svg>
 <main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#59d3ba" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="#0b2228" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText" role="status" hidden></small>
-<button type="button" id="inviteApp" aria-label="Zur App einladen">
+<button type="button" id="inviteApp" aria-label="App teilen">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 <circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M19 7v8m-4-4h8"/></svg>
-<span class="longLabel">Zur App einladen</span><span class="shortLabel">Einladen</span></button></header>
+<span class="longLabel">App teilen</span><span class="shortLabel">Teilen</span></button></header>
 <aside class="notice" role="note">
 <svg aria-hidden="true" width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
 <rect x="3" y="1.5" width="16" height="23" rx="3"/><path d="M11 7v6m0 3v.2M9 21h4"/></svg>
@@ -242,7 +241,7 @@ Private Familiengruppe
 </div>
 <p>Nur freigegebene Handys können deinen Standort sehen, dich hören und SOS empfangen. Der App-Link allein gibt keinen Zugriff.</p>
 <details><summary>Wie sind meine Daten geschützt?</summary>
-<p>Neue Geräte gibt das Handy frei, auf dem ihr die Familie gegründet habt. Vergleicht dabei die Prüfnummer auf beiden Bildschirmen.</p>
+<p>Neue Geräte gibt das Handy frei, auf dem ihr die Familie gegründet habt. Teile die Einladung nur privat. Bestätige eine Anfrage nur, wenn du sie erwartest.</p>
 <p>Du entscheidest bei jedem Heimweg, wann du deinen Standort, dein Tempo und deinen Akkustand teilst. Mit „Freigabe beenden“ hörst du auf zu teilen. Bei der ersten Mikrofonfreigabe prüft die App kurz den Zugriff. Sprache sendest du nur, solange du die Sprechtaste hältst.</p>
 <p>Die Handys übertragen Standort, Sprache und SOS verschlüsselt. Heimweg speichert weder einen Standortverlauf noch Sprachaufnahmen. Für die Karte erhält OpenStreetMap deine IP-Adresse und die angezeigten Kartenausschnitte.</p>
 <p>Die Kopplung bleibt in diesem Browser gespeichert. Schütze dein Handy mit einer Bildschirmsperre. Wer es entsperrt nutzen kann, kann auch Heimweg öffnen.</p>
@@ -250,12 +249,16 @@ Private Familiengruppe
 </div>
 <p id="familyStatus" role="status">Kopplung wird geprüft …</p>
 <div id="familySetup" hidden>
-<p>Einmal einrichten. Ein Handy gründet die Familie, das andere tritt mit dem Code bei.</p>
+<p>Gründe eine Familie und lade das zweite Handy ein. Hast du schon eine Einladung? Öffne sie direkt in deinem Browser.</p>
 <button id="createFamily">Familie gründen</button>
-<button id="joinFamily" class="light">Mit Code beitreten</button>
+</div>
+<div id="invitedSetup" hidden>
+<p>Du wurdest zu einer privaten Familie eingeladen. Nimm die Einladung nur an, wenn du der Person vertraust. Dein Standort bleibt bis zum Start privat.</p>
+<button id="joinFamily">Einladung annehmen</button>
+<button id="skipInvite" class="plain">Jetzt nicht</button>
 </div>
 <div id="familyReady" hidden>
-<div class="familyLine"><span id="familyId"></span><button id="addDevice" class="plain" hidden>Handy hinzufügen</button></div>
+<div class="familyLine"><span id="familyId"></span><button id="addDevice" class="plain" hidden>Handy einladen</button></div>
 <input id="nickname" aria-label="Spitzname (freiwillig)" maxlength="20" placeholder="Spitzname (freiwillig)" autocomplete="off">
 <button id="start" aria-describedby="privacy">Standort teilen &amp; starten</button>
 <details id="familyOptions"><summary>Kopplung verwalten</summary>
@@ -332,11 +335,12 @@ Private Familiengruppe
 <dialog id="pairDialog" aria-labelledby="pairTitle" aria-describedby="pairHint">
 <h2 id="pairTitle">Handys koppeln</h2>
 <p id="pairHint"></p>
-<output id="pairNumber" hidden></output>
-<form id="pairForm" hidden>
-<input id="pairCode" aria-label="Achtstelliger Code" placeholder="0000 0000" inputmode="numeric" autocomplete="off" maxlength="9" required>
-<button type="submit">Anfrage senden</button>
-</form>
+<div id="pairActions" hidden>
+<button id="pairShare">Einladung teilen</button>
+<button id="pairCopy" class="light">Link kopieren</button>
+<input id="pairLink" hidden readonly aria-label="Private Einladung">
+<p id="pairFeedback" role="status"></p>
+</div>
 <button id="pairApprove" hidden>Handy freigeben</button>
 <button id="pairCancel" class="plain">Abbrechen</button>
 </dialog>
@@ -347,10 +351,10 @@ Private Familiengruppe
 <button class="plain" id="confirmForget">Kopplung löschen</button>
 </dialog>
 <dialog id="inviteDialog" aria-labelledby="inviteTitle">
-<h2 id="inviteTitle">Zur App einladen</h2>
+<h2 id="inviteTitle">App teilen</h2>
 <p id="inviteHint"></p>
 <input id="appURL" readonly aria-label="Webadresse von Heimweg">
-<p>Die Adresse öffnet nur die App. Für die Familiengruppe braucht das neue Handy einen Code und die Freigabe vom ersten Handy.</p>
+<p>Die Adresse öffnet nur die App. Für die Familiengruppe wähle auf dem ersten Handy „Handy einladen“.</p>
 <button id="inviteDone">Fertig</button>
 </dialog>
 <dialog id="outputDialog" aria-labelledby="outputTitle">

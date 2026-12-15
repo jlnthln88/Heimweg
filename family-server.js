@@ -1,6 +1,6 @@
 // The relay holds pending pairings and live sockets only. Device certificates
 // are issued by the founder's browser and stay valid across server restarts.
-const {randomBytes, randomInt, createPublicKey, verify} = require('node:crypto')
+const {randomBytes, createPublicKey, verify} = require('node:crypto')
 const {WebSocketServer} = require('ws')
 
 const publicKey = value => typeof value === 'string' && /^04[a-f0-9]{128}$/.test(value)
@@ -37,7 +37,7 @@ function serveFamilies(server) {
     if (pair.done) return
     pair.done = true
     clearTimeout(pair.timeout)
-    offers.delete(pair.code)
+    offers.delete(pair.ticket)
     for (const s of [pair.host,pair.guest]) {
       if (!s) continue
       s.phase = 'closed'
@@ -46,41 +46,62 @@ function serveFamilies(server) {
     }
   }
 
-  function pairDevice(s, data) {
-    if (data.role === 'host') {
-      if (!verified(data.device,proofText('host',s.nonce,data.device,''),data.signature)) return s.close(4003)
-      let code
-      do { code = String(randomInt(10000000,100000000)) } while (offers.has(code))
-      const pair = {code,host:s,root:data.device}
+  function invalid(s) {
+    send(s,{error:'invalid'})
+    s.close()
+  }
+
+  // The fragment secret never reaches the relay. The two browsers exchange
+  // keyed proofs of their device keys through a short-lived rendezvous.
+  function pairDevice(s, {role,device,signature,ticket,tag}) {
+    if (typeof ticket !== 'string' || (ticket && !/^[a-f0-9]{24}$/.test(ticket)) ||
+        typeof tag !== 'string' || !/^[a-f0-9]{64}$/.test(tag) ||
+        !verified(device,proofText(role,s.nonce,device,ticket+tag),signature)) return invalid(s)
+    const host = role === 'host'
+    let pair = offers.get(ticket)
+    if (host && !ticket) {
+      const id = randomBytes(12).toString('hex')
+      pair = {ticket:id,root:device,hostTag:tag}
       pair.timeout = setTimeout(() => finish(pair,{error:'expired'}),300000)
-      offers.set(code,pair)
-      s.pair = pair
-      s.phase = 'waiting'
-      return send(s,{code})
+      offers.set(id,pair)
     }
-    const count = (attempts.get(s.address) || 0) + 1
-    attempts.set(s.address,count)
-    if (count > 30) {
-      send(s,{error:'limit'})
-      return s.close()
+    if (!pair) return invalid(s)
+    if (host) {
+      if (pair.root !== device || pair.hostTag !== tag) return invalid(s)
+    } else {
+      const count = (attempts.get(s.address) || 0) + 1
+      attempts.set(s.address,count)
+      if (count > 30) {
+        send(s,{error:'limit'})
+        return s.close()
+      }
+      // The first request binds this invitation to one device, even during
+      // reconnection. Link previews cannot claim it by merely loading HTML.
+      if (pair.root === device || (pair.device && (pair.device !== device || pair.guestTag !== tag))) {
+        return invalid(s)
+      }
+      pair.device = device
+      pair.guestTag = tag
     }
-    const {code,device,signature} = data
-    const pair = offers.get(code)
-    if (!pair || pair.guest || device === pair.root ||
-        !verified(device,proofText('request',s.nonce,device,code),signature)) {
-      send(s,{error:'invalid'})
-      return s.close()
+    const slot = host ? 'host' : 'guest'
+    const old = pair[slot]
+    pair[slot] = s
+    if (old) {
+      old.phase = 'closed'
+      old.close()
     }
-    // Consume on first use, including if either participant later cancels.
-    offers.delete(code)
-    pair.guest = s
-    pair.device = device
     s.pair = pair
     s.phase = 'waiting'
-    pair.host.phase = 'approve'
-    const match = {root:pair.root,device,nonce:s.nonce}
-    send(s,{match})
-    send(pair.host,{match})
+    if (host && !pair.device) send(s,{ticket:pair.ticket})
+    if (pair.device) {
+      const match = {root:pair.root,device:pair.device}
+      if (pair.host) {
+        pair.host.phase = 'approve'
+        send(pair.host,{match:{...match,tag:pair.guestTag}})
+      }
+      send(pair.guest,{match:{...match,tag:pair.hostTag}})
+      if (pair.grant && pair.guest?.readyState === 1) finish(pair,{approved:pair.grant})
+    }
   }
 
   function roster(room) {
@@ -121,7 +142,10 @@ function serveFamilies(server) {
     s.address = req.socket.remoteAddress
     s.on('error',() => s.terminate())
     s.on('close',() => {
-      if (s.pair) finish(s.pair,{error:'cancelled'})
+      // A phone can suspend the socket while showing the OS share sheet.
+      // Keep the offer until explicit cancellation or its original expiry.
+      if (s.pair?.host === s) s.pair.host = null
+      if (s.pair?.guest === s) s.pair.guest = null
       if (s.room?.members.delete(s.id)) {
         if (s.room.members.size) update(s.room)
         else families.delete(s.room.key)
@@ -139,11 +163,14 @@ function serveFamilies(server) {
           if (data.role === 'join') return join(s,data)
           if (data.role === 'host' || data.role === 'request') return pairDevice(s,data)
         }
+        if (s.pair && data.cancel) return finish(s.pair,{error:'cancelled'})
         if (s.phase === 'approve') {
           const pair = s.pair
           if (data.reject) return finish(pair,{error:'denied'})
           if (verified(pair.root,permission(pair.root,pair.device),data.grant)) {
-            return finish(pair,{approved:data.grant})
+            pair.grant = data.grant
+            if (pair.guest?.readyState === 1) finish(pair,{approved:data.grant})
+            return
           }
         }
         return s.close(4003)
