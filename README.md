@@ -2,13 +2,19 @@
 Node.js 22 oder neuer. Im Projektordner npm ci und npm start ausführen.
 Für zwei Handys einen einzelnen dauerhaft laufenden Node-Webdienst mit HTTPS und WebSocket-Weiterleitung auf PORT (Standard 3000) verwenden. Keine statische Website. Kein Login eingebaut. Wer den Einladungslink besitzt, kann einen freien Platz einnehmen. Pro Weg neue Sitzung starten und Link nur privat teilen.
 
-Beide Handys im Vordergrund lassen, GPS erlauben, Medienton prüfen und SOS vorab testen. Bei Netzverlust kann der Alarm ausbleiben. Es gibt keine Hintergrundzustellung, keine automatische Wiederholung und keinen Anruf bei Rettungsdiensten. GPS und daraus geschätztes Tempo können ungenau sein. Nach 20 Sekunden ohne aktuelle Messung verschwindet die Markierung. OpenStreetMap erhält IP und abgerufene Kartenausschnitte. Der Server leitet verschlüsselte Nachrichten ohne Standortverlauf weiter.
+Auf beiden Handys die App im Vordergrund lassen, GPS erlauben und den Medienton einschalten. Bei Netzverlust kann der Alarm ausbleiben. Es gibt keine Hintergrundzustellung, keinen automatischen erneuten Versand und keinen Anruf bei Rettungsdiensten. GPS und daraus geschätztes Tempo können ungenau sein. Nach 20 Sekunden ohne aktuelle Messung verschwindet die Markierung. OpenStreetMap erhält IP und abgerufene Kartenausschnitte. Der Server leitet verschlüsselte Nachrichten ohne Standortverlauf weiter.
+
+## SOS-Ton
+
+Der Beitritt bereitet die Tonwiedergabe automatisch vor. Der separate Tontest ist optional. Bei einem eingehenden SOS spielt die App den Radarton über den Medienkanal mit voller App-Lautstärke bis zur Bestätigung ab. Bei einem erkennbaren Wiedergabefehler versucht sie Web Audio. Scheitert auch das, erscheint im SOS-Fenster eine Taste zum erneuten Starten. Die andere Seite erhält bei aktiver Verbindung einen Hinweis.
+
+Die App kann weder die Medienlautstärke des Handys ändern noch die Tonausgabe über den Lautsprecher erzwingen. Auch bei laufender Wiedergabe kann der Ton unhörbar bleiben, etwa bei Medienlautstärke null, angeschlossenen Kopfhörern oder Bluetooth-Ausgabe. Die Empfangsmeldung bestätigt nur den Eingang auf dem anderen Gerät. Erst „SOS persönlich bestätigt“ zeigt, dass die Bestätigungstaste gedrückt wurde.
 
 ## Nachtansicht und SOS-Licht
 
 Die Oberfläche und die Karte sind dauerhaft dunkel. Die Standortmarkierungen behalten ihre Farben.
 
-Teste vor dem ersten Weg mit „SOS-Licht testen“, ob die rückseitige LED für drei Sekunden leuchtet. Der Test sendet keinen Alarm. Der Browser kann eine Kamerafreigabe anfordern. Die App verwendet nur die Lichtsteuerung der Rückkamera. Sie speichert oder überträgt keine Bilder.
+Mit „SOS-Licht testen“ kannst du die rückseitige LED für drei Sekunden einschalten. Der Test sendet keinen Alarm. Der Browser kann eine Kamerafreigabe anfordern. Die App verwendet nur die Lichtsteuerung der Rückkamera. Sie speichert oder überträgt keine Bilder.
 
 Wenn du SOS auslöst, versucht dein eigenes Handy zusätzlich zum Versand des Alarms, das Kameralicht für 60 Sekunden einzuschalten. Über „Licht ausschalten“ kannst du es vorher beenden. Auch beim Verlassen der App oder Beenden der Freigabe wird die Kamera freigegeben. Ein eingehender Alarm aktiviert keine Kamera. Die Unterstützung hängt von Gerät, Browser und Berechtigung ab. Ohne Verbindung kann das Licht lokal funktionieren, während der Alarm das andere Handy nicht erreicht. Prüfe deshalb immer die Empfangsbestätigung.
 

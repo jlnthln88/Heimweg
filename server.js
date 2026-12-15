@@ -38,7 +38,7 @@ const server = http.createServer((req, res) => {
       'Content-Type': type,
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'strict-origin',
-      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'"
+      'Content-Security-Policy': "default-src 'self'; media-src 'self' data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'"
     })
     res.end(body)
   })

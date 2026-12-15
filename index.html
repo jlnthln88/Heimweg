@@ -56,8 +56,8 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 .tests svg{flex:none}
 #lightTest[aria-pressed=true],#lightOff{color:var(--amber);background:#382b1c}
 #lightOff{font-size:15px;min-height:44px;padding:10px}
-#lightHint,#lightState{font-size:14px;color:var(--amber);margin:6px 0}
-#lightHint:empty{display:none}
+#testHint,#lightHint,#lightState{font-size:14px;color:var(--amber);margin:6px 0}
+#testHint:empty,#lightHint:empty{display:none}
 #live section{padding:16px 22px 10px}
 #radio{margin:4px 0 10px}
 #talk{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;
@@ -107,6 +107,8 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
  .power,#editBattery{font-size:12px}
  .power .stamp{font-size:11px}
 }
+#alertBox #soundRetry,#soundEnable{color:var(--amber);background:#382b1c;font-size:15px}
+#test[aria-pressed=true]{background:#08544c;box-shadow:0 0 0 2px var(--mint)}
 </style>
 <main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#59d3ba" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="#0b2228" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
 <aside class="notice" role="note">
@@ -119,15 +121,17 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <p id="intro">Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
 <p style="font-size:14px">Du teilst deinen Standort und, wenn verfügbar, deinen Akkustand mit deiner Begleitung.</p>
 <button id="start">Heimweg starten →</button>
+<p style="font-size:13px;margin:8px 0 4px;color:var(--amber)">SOS nutzt die volle App-Lautstärke. Bitte Kopfhörer absetzen.</p>
 <div class="tests">
-<button class="light" id="test"><span aria-hidden="true">♫</span> Alarmton testen</button>
+<button class="light" id="test" aria-pressed="false"><span aria-hidden="true">♫</span> <span id="testLabel">Alarmton testen</span></button>
 <button class="light" id="lightTest" aria-pressed="false">
 <svg aria-hidden="true" width="17" height="19" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h14v4l-4 4v8H7v-8l-4-4zM3 10h14M10 1v2M3 1l2 2M17 1l-2 2"/></svg>
 <span id="lightTestLabel">SOS-Licht testen</span></button>
 </div>
+<p role="status" id="testHint"></p>
 <p role="status" id="lightHint"></p>
-<p style="font-size:13px;margin-bottom:0">Lass die App im Vordergrund und den Bildschirm entsperrt. Schalte den Medienton ein. Der Testton ist laut.</p>
-<p style="font-size:13px;margin-bottom:0">SOS schaltet nach Möglichkeit dein Kameralicht ein. Probiere es vorab 3 Sekunden lang aus. Dafür ist Kamerazugriff nötig. Die App speichert und sendet keine Bilder.</p>
+<p style="font-size:13px;margin-bottom:0">Lass die App im Vordergrund und den Bildschirm entsperrt. Dein Handy bestimmt die Medienlautstärke und das Ausgabegerät.</p>
+<p style="font-size:13px;margin-bottom:0">SOS schaltet nach Möglichkeit dein Kameralicht ein. Dafür ist Kamerazugriff nötig. Die App speichert und sendet keine Bilder.</p>
 </section></div>
 <div hidden id="live"><div id="map"></div><section>
 <div class="row">
@@ -147,6 +151,7 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 </button>
 <p id="voiceHint" role="status"></p>
 </div>
+<button id="soundEnable" hidden>Ton blockiert · Alarmton aktivieren</button>
 <div id="feedback" role="alert"></div>
 <button id="sos">SOS · Alarm senden</button>
 <div id="lightPanel" hidden>
@@ -166,5 +171,6 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <button type="button" class="plain" id="clearBattery" hidden>Wert löschen</button></div>
 </form>
 </dialog>
-<dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p>Deine Begleitung hat Alarm ausgelöst. Nimm direkt Kontakt auf.</p><button id="ack">Gesehen · Ton stoppen</button></dialog>
+<dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p>Deine Begleitung hat Alarm ausgelöst. Nimm direkt Kontakt auf.</p><button id="soundRetry" hidden>Ton blockiert · Zum Abspielen tippen</button><button id="ack">Gesehen · Ton stoppen</button></dialog>
+<audio id="alarmSound" preload="auto" playsinline></audio>
 <script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/app.js"></script></html>

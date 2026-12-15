@@ -115,6 +115,18 @@ def check_battery(a, b):
     print('Battery and screen notice OK', flush=True)
 
 
+def check_alarm_audio(page):
+    # No test tap or other interaction on the receiving phone.
+    audio = page.locator('#alarmSound')
+    for _ in range(50):
+        if audio.evaluate('el => el.currentTime > 0.25 && !el.paused'):
+            break
+        page.wait_for_timeout(100)
+    assert audio.evaluate('''(el) => el.loop && !el.paused && !el.muted &&
+                          el.volume === 1 && el.currentTime > 0.25 && el.duration === 6''')
+    print('Automatic full-volume SOS playback OK', flush=True)
+
+
 def check_session(browser):
     a = phone(browser, os.environ.get('HEIMWEG_TEST_URL','http://localhost:3000'), 52, automatic=True)
     b = phone(browser, a.evaluate('link'), 52.001)
@@ -128,6 +140,7 @@ def check_session(browser):
     hold(b)
     a.click('#sos')
     b.wait_for_selector('#ack')
+    check_alarm_audio(b)
     check_mic_off(b)
     b.mouse.up()
     expect(a.locator('#lightState')).to_contain_text('SOS-Licht aktiv')
@@ -137,11 +150,13 @@ def check_session(browser):
     assert not a.evaluate('torchTest.on')
     a.get_by_text('SOS auf dem anderen Gerät eingegangen.').wait_for()
     b.click('#ack')
+    assert b.locator('#alarmSound').evaluate('el => el.paused')
     a.get_by_text('SOS persönlich bestätigt.').wait_for()
     expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
     b.evaluate('torchTest.deny = true')
     b.click('#sos')
     expect(b.locator('#lightState')).to_contain_text('Kamerazugriff fehlt')
+    check_alarm_audio(a)
     a.click('#ack')
     b.get_by_text('SOS persönlich bestätigt.').wait_for()
     expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
