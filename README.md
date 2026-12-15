@@ -6,9 +6,15 @@ Auf beiden Handys die App im Vordergrund lassen, GPS erlauben und den Medienton 
 
 ## SOS-Ton
 
-Der Beitritt bereitet die Tonwiedergabe automatisch vor. Der separate Tontest ist optional. Bei einem eingehenden SOS spielt die App den Radarton über den Medienkanal mit voller App-Lautstärke bis zur Bestätigung ab. Bei einem erkennbaren Wiedergabefehler versucht sie Web Audio. Scheitert auch das, erscheint im SOS-Fenster eine Taste zum erneuten Starten. Die andere Seite erhält bei aktiver Verbindung einen Hinweis.
+Beim Starten, Beitreten oder Wiederverbinden spielt die App keinen Ton ab. Der Tontest ist freiwillig. Bei einem eingehenden SOS spielt die App den Radarton mit voller App-Lautstärke bis zur Bestätigung ab. Auf unterstützten Geräten vibriert das Handy zusätzlich alle drei Sekunden. Blockiert der Browser die Wiedergabe oder bleibt sie hängen, versucht die App denselben Ton über Web Audio abzuspielen. Scheitert auch das, erscheint im SOS-Fenster eine Taste zum erneuten Starten. Die andere Seite erhält bei aktiver Verbindung einen Hinweis.
 
-Die App kann weder die Medienlautstärke des Handys ändern noch die Tonausgabe über den Lautsprecher erzwingen. Auch bei laufender Wiedergabe kann der Ton unhörbar bleiben, etwa bei Medienlautstärke null, angeschlossenen Kopfhörern oder Bluetooth-Ausgabe. Die Empfangsmeldung bestätigt nur den Eingang auf dem anderen Gerät. Erst „SOS persönlich bestätigt“ zeigt, dass die Bestätigungstaste gedrückt wurde.
+Unter „Tonausgabe“ kannst du den Ausgang wählen, falls dein Browser das unterstützt. Die App kann weder die Medienlautstärke des Handys ändern noch die Tonausgabe über den Lautsprecher erzwingen. Auch bei laufender Wiedergabe kann der Ton unhörbar bleiben, etwa bei Medienlautstärke null, angeschlossenen Kopfhörern oder Bluetooth-Ausgabe. Die Empfangsmeldung bestätigt nur den Eingang auf dem anderen Gerät. Erst „SOS persönlich bestätigt“ zeigt, dass die Bestätigungstaste gedrückt wurde.
+
+## Anruf simulieren
+
+Auf der Startseite und während der Standortfreigabe kannst du „Anruf simulieren“ antippen. Halte die App im Vordergrund und das Handy entsperrt. Nach sieben Sekunden klingelt dein Handy und zeigt „Zuhause“ als Anrufer an. Während des Countdowns kannst du abbrechen. Danach kannst du ablehnen oder annehmen. Nach dem Annehmen läuft die Gesprächsdauer, bis du auflegst. Ohne Antwort endet das Klingeln nach 30 Sekunden.
+
+Die Simulation läuft nur auf deinem Handy. Sie baut keine Telefonverbindung auf, greift nicht auf das Mikrofon zu und pausiert das Walkie-Talkie ab dem Klingeln. Der Standort wird während einer aktiven Freigabe weiter geteilt. Ein echtes SOS beendet die Simulation sofort. Wenn du die App verlässt, endet die Simulation ebenfalls.
 
 ## Nachtansicht und SOS-Licht
 
@@ -26,7 +32,7 @@ Die App beim Teilen im Vordergrund lassen und den Bildschirm nicht sperren. Unte
 
 Nach der Kopplung die Taste „Zum Sprechen halten“ gedrückt halten. Beim ersten Mal das Mikrofon erlauben und bei Bedarf erneut drücken. Sobald „Du sprichst …“ erscheint, wird der Ton live übertragen. Loslassen, Verlassen der App, Verbindungsabbruch und SOS beenden die Aufnahme. Nach spätestens 60 Sekunden muss die Taste erneut gedrückt werden. Das Zuhören benötigt keine Mikrofonfreigabe.
 
-Beide Seiten brauchen eine aktuelle App-Version und eine aktive Internetverbindung. Die Übertragung verwendet Web Audio, AudioWorklet und verschlüsselte WebSocket-Pakete mit 24 ms Mono-Ton pro Paket. Die App speichert keine Sprachaufnahmen. Ein schlechter Empfang kann Ton verzögern oder ausfallen lassen. Die Sprech-Anzeige ist keine Empfangsbestätigung.
+Beide Seiten brauchen eine aktuelle App-Version und eine aktive Internetverbindung. Die Übertragung verwendet Web Audio und verschlüsselte WebSocket-Pakete mit 24 ms Mono-Ton pro Paket. Falls AudioWorklet ausfällt, versucht die App die Aufnahme über ScriptProcessorNode. Die App speichert keine Sprachaufnahmen. Ein schlechter Empfang kann Ton verzögern oder ausfallen lassen. „Sprachton beim Gegenüber angekommen“ bestätigt, dass die andere App mindestens ein Paket mit hörbarem Signal empfangen, entschlüsselt und zur Wiedergabe eingeplant hat. Ob die Person dich gehört hat, kann die App nicht prüfen.
 
 ## Test
 

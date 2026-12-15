@@ -16,11 +16,23 @@ def phone(browser, url, latitude, automatic=False):
     # Count decoded non-silent frames scheduled for playback and track mic release.
     page.add_init_script("""
         window.framesPlayed = 0
+        window.audioStarts = []
+        const mediaPlay = HTMLMediaElement.prototype.play
+        HTMLMediaElement.prototype.play = function(...args) {
+            audioStarts.push(this.id)
+            return mediaPlay.apply(this, args)
+        }
         window.mics = []
         window.torchTest = {calls: 0, on: false, deny: false}
         const start = AudioBufferSourceNode.prototype.start
         AudioBufferSourceNode.prototype.start = function(...args) {
+            audioStarts.push('Web Audio')
             start.apply(this,args)
+            if (this.loop && this.buffer?.duration === 6 &&
+                this.buffer.getChannelData(0).some(x => Math.abs(x) > 0.9)) {
+                window.radarPlaying = true
+                this.addEventListener('ended', () => { window.radarPlaying = false })
+            }
             if (this.buffer?.sampleRate === 16000 &&
                 this.buffer.getChannelData(0).some(x => Math.abs(x) > 0.01))
                 window.framesPlayed++
@@ -87,6 +99,7 @@ def talk(sender, receiver):
     assert receiver.evaluate('framesPlayed') >= before + 4, 'Kein Ton angekommen'
     sender.mouse.up()
     check_mic_off(sender)
+    expect(sender.locator('#voiceHint')).to_have_attribute('data-kind','arrived', timeout=5000)
     expect(receiver.locator('#talk')).to_have_attribute('data-mode', 'idle')
     print('Audio and microphone release OK', flush=True)
 
@@ -127,14 +140,72 @@ def check_alarm_audio(page):
     print('Automatic full-volume SOS playback OK', flush=True)
 
 
+def check_quiet_connection(a, b):
+    for page in (a, b):
+        expect(page.locator('#statusText')).to_have_text('● Verbunden', timeout=10000)
+        expect(page.locator('#talk')).to_have_attribute('data-mode', 'idle')
+        assert page.evaluate('audioStarts') == [], 'Ton beim Verbinden gestartet'
+        assert page.evaluate('mics.length === 0')
+
+
+def check_simulated_call(page):
+    page.tap('#simulate')
+    expect(page.locator('#simulate')).to_contain_text('Abbrechen')
+    page.tap('#simulate')
+    assert page.locator('#ringSound').evaluate('el => el.paused')
+    page.tap('#simulate')
+    page.wait_for_timeout(6000)
+    expect(page.locator('#callScreen')).to_be_hidden()
+    expect(page.locator('#acceptCall')).to_be_visible(timeout=3000)
+    expect(page.locator('#callerName')).to_have_text('Zuhause')
+    page.tap('#acceptCall')
+    assert page.locator('#ringSound').evaluate('el => el.paused')
+    expect(page.locator('#callStatus')).to_have_text('00:01')
+    page.tap('#endCall')
+    expect(page.locator('#callScreen')).to_be_hidden()
+    assert page.evaluate('mics.length === 0 && !audioStarts.includes("alarmSound")')
+    print('Local simulated call, answer and hang up OK', flush=True)
+
+
+def check_blocked_autoplay(a, b):
+    # No interaction on the receiving device since joining, even for audio setup.
+    b.evaluate("""() => {
+        document.querySelector('#alarmSound').play = async () => {
+            throw new DOMException('Denied', 'NotAllowedError')
+        }
+    }""")
+    a.click('#sos')
+    b.wait_for_selector('#ack')
+    b.wait_for_function('window.radarPlaying && ctx.state === "running"')
+    b.click('#ack')
+    b.wait_for_function('window.radarPlaying === false')
+    a.get_by_text('SOS persönlich bestätigt.').wait_for()
+    a.click('#lightOff')
+    b.evaluate("delete document.querySelector('#alarmSound').play")
+    print('Web Audio takes over when autoplay is denied and stops on confirmation', flush=True)
+
+
 def check_session(browser):
     a = phone(browser, os.environ.get('HEIMWEG_TEST_URL','http://localhost:3000'), 52, automatic=True)
     b = phone(browser, a.evaluate('link'), 52.001)
     for page in (a, b):
         expect(page.locator('path.leaflet-interactive')).to_have_count(2, timeout=10000)
-        expect(page.locator('#talk')).to_have_attribute('data-mode', 'idle')
-        assert page.evaluate('mics.length === 0')
+    check_quiet_connection(a, b)
+    b.evaluate('ws.close()')
+    expect(a.locator('#statusText')).to_have_text('Warte auf Verbindung')
+    check_quiet_connection(a, b)
+    print('Silent join and reconnect OK on both devices', flush=True)
+    check_simulated_call(a)
+    assert b.evaluate('audioStarts') == []
+    check_blocked_autoplay(a, b)
     check_battery(a, b)
+    b.evaluate('ctx.suspend()')
+    b.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(b.locator('#talk')).to_have_attribute('data-mode','idle')
+    expect(a.locator('#talk')).to_have_attribute('data-mode','idle')
+    a.click('#outputOpen')
+    expect(a.locator('#outputDialog')).to_be_visible()
+    a.click('#outputDone')
     talk(a, b)
     talk(b, a)
     hold(b)

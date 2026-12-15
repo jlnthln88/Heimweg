@@ -107,9 +107,63 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
  .power,#editBattery{font-size:12px}
  .power .stamp{font-size:11px}
 }
-#alertBox #soundRetry,#soundEnable{color:var(--amber);background:#382b1c;font-size:15px}
+#alertBox #soundRetry{color:var(--amber);background:#382b1c;font-size:15px}
 #test[aria-pressed=true]{background:#08544c;box-shadow:0 0 0 2px var(--mint)}
+.audioRow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#outputOpen{width:auto;margin:0;padding:9px 0 9px 4px;display:flex;align-items:center;
+ gap:6px;color:var(--mint);font-size:13px;white-space:nowrap}
+#outputList{width:100%;padding:12px;background:var(--raised);border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit}
+#outputDialog h2{margin:0 0 8px;font-size:21px}
+#outputStatus{color:var(--amber);overflow-wrap:anywhere}
+#outputStatus:empty{display:none}
+#voiceHint:not(:empty){font-size:13px;line-height:1.35}
+#voiceHint[data-kind=arrived]{color:var(--mint)}
+#voiceHint[data-kind=notice]{color:var(--amber)}
+#simulate{background:#24243e;color:#dccdfd;border:1px solid #3c3659;
+ font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px;
+ padding:13px 10px;min-height:48px}
+#simulate[aria-pressed=true]{color:var(--amber);background:#382b1c;border-color:#6b5032}
+#simulate svg{flex:none}
+#simulate .wait{font-size:12px;opacity:.8}
+#simulate[aria-pressed=true] .wait,#live .wait{display:none}
+#liveActions{display:flex;align-items:center;gap:6px;margin-top:5px}
+#liveActions button{font-size:13px;line-height:1.3}
+#liveActions #simulate{flex:1.2;padding:8px}
+#liveActions #stop{flex:1}
+#callScreen:not([open]){display:none}
+#callScreen{position:fixed;inset:0;margin:auto;padding:0;border:0;
+ width:min(100vw,490px);height:100dvh;max-height:100dvh;max-width:100%;
+ background:radial-gradient(ellipse at 33% 10%,#2c495b,transparent 58%),
+ linear-gradient(160deg,#1d273b,#11192a 65%,#0a111d);
+ display:flex;flex-direction:column;align-items:center;overflow:auto;color:#f2f6fc}
+#callScreen::backdrop{background:#060d16}
+#callSOS{position:absolute;top:max(14px,env(safe-area-inset-top));right:16px;
+ background:#381e2b;color:#ffafbb;border:1px solid #874051;
+ font-size:13px;width:auto;padding:10px 14px}
+.caller{display:grid;place-items:center;margin-top:max(76px,15dvh);text-align:center}
+.portrait{display:grid;place-items:center;border-radius:50%;width:112px;height:112px;
+ background:linear-gradient(155deg,#7392ac,#3f5674);box-shadow:0 12px 64px #01081144}
+.caller h2{font-size:36px;font-weight:550;letter-spacing:-.8px;line-height:1.2;margin:24px 0 6px}
+#callStatus{font-size:18px;color:#c9d6e5;font-variant-numeric:tabular-nums}
+.callButtons{margin-top:auto;display:flex;justify-content:space-evenly;width:100%;
+ padding:48px 0 max(11dvh,env(safe-area-inset-bottom))}
+.callButtons button{width:auto;padding:4px;display:grid;justify-items:center;
+ gap:12px;background:none;color:#f6fafc;font-size:15px;font-weight:500}
+.callButtons svg{padding:21px;border-radius:50%;width:76px;height:76px;
+ background:#109858;box-shadow:0 6px 25px #0002}
+#endCall svg{background:#e1364e;transform:rotate(135deg)}
+@media(max-height:490px){
+ .caller{margin-top:22px}.portrait{width:72px;height:72px}
+ .portrait svg{width:48px}.caller h2{margin-top:10px;font-size:26px}
+ .callButtons{padding:16px 0}
+ .callButtons svg{width:58px;height:58px;padding:14px}
+}
+@media(min-width:521px){#callScreen{height:min(880px,94dvh)}}
+@media(max-width:520px){#callScreen{border-radius:0}}
 </style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<path id="handset" d="M6.9 2c.7 0 1.2.4 1.4 1l1.2 4.2q.3 1-.5 1.6l-2 1.6a16 16 0 0 0 6.6 6.6l1.6-2q.6-.8 1.6-.5l4.2 1.2c.6.2 1 .7 1 1.4v3.4q0 1.6-1.6 1.5C10.7 21.3 2.7 13.3 2 3.6Q1.9 2 3.5 2Z"/>
+</defs></svg>
 <main><header><b><svg width="30" height="32" viewBox="0 0 32 34"><path fill="#59d3ba" d="M16 33Q2 21 2 14a14 14 0 0 1 28 0q0 7-14 19"/><path fill="#0b2228" d="M16 22L9 15a5 5 0 0 1 7-7 5 5 0 0 1 7 7Z"/></svg>Heimweg</b><small id="statusText">● Privat</small></header>
 <aside class="notice" role="note">
 <svg aria-hidden="true" width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -121,6 +175,7 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <p id="intro">Seht euch live auf der Karte, sprecht per Walkie-Talkie und alarmiert euch mit SOS.</p>
 <p style="font-size:14px">Du teilst deinen Standort und, wenn verfügbar, deinen Akkustand mit deiner Begleitung.</p>
 <button id="start">Heimweg starten →</button>
+<button id="simulate" hidden aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#handset"/></svg><span id="simulateLabel">Anruf simulieren</span><span class="wait">· 7 Sek.</span></button>
 <p style="font-size:13px;margin:8px 0 4px;color:var(--amber)">SOS nutzt die volle App-Lautstärke. Bitte Kopfhörer absetzen.</p>
 <div class="tests">
 <button class="light" id="test" aria-pressed="false"><span aria-hidden="true">♫</span> <span id="testLabel">Alarmton testen</span></button>
@@ -130,7 +185,7 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 </div>
 <p role="status" id="testHint"></p>
 <p role="status" id="lightHint"></p>
-<p style="font-size:13px;margin-bottom:0">Lass die App im Vordergrund und den Bildschirm entsperrt. Dein Handy bestimmt die Medienlautstärke und das Ausgabegerät.</p>
+<p style="font-size:13px;margin-bottom:0">Lass die App im Vordergrund und den Bildschirm entsperrt. Prüfe die Medienlautstärke. Bei Bluetooth kann der Alarm nur dort zu hören sein.</p>
 <p style="font-size:13px;margin-bottom:0">SOS schaltet nach Möglichkeit dein Kameralicht ein. Dafür ist Kamerazugriff nötig. Die App speichert und sendet keine Bilder.</p>
 </section></div>
 <div hidden id="live"><div id="map"></div><section>
@@ -141,7 +196,9 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 <div>● Gegenüber<b id="other">– km/h</b>
 <div class="power" id="peerPower"><span id="peerBattery" class="value">Akku –</span><span class="stamp"></span></div></div>
 </div>
-<p id="gps"></p><div id="invite"><button id="share" class="light">Einladungslink teilen</button><input readonly hidden id="linkBox"></div>
+<div class="audioRow"><p id="gps"></p>
+<button type="button" class="plain" id="outputOpen" aria-haspopup="dialog">
+<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg>Tonausgabe</button></div><div id="invite"><button id="share" class="light">Einladungslink teilen</button><input readonly hidden id="linkBox"></div>
 <div id="radio" hidden>
 <button id="talk" disabled aria-pressed="false" aria-describedby="voiceHint">
 <svg width="23" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -151,15 +208,38 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 </button>
 <p id="voiceHint" role="status"></p>
 </div>
-<button id="soundEnable" hidden>Ton blockiert · Alarmton aktivieren</button>
 <div id="feedback" role="alert"></div>
 <button id="sos">SOS · Alarm senden</button>
 <div id="lightPanel" hidden>
 <p id="lightState" role="status"></p>
 <button id="lightOff" hidden>Licht ausschalten</button>
 </div>
-<button id="stop" class="plain">Freigabe beenden</button></section></div>
+<div id="liveActions"><button id="stop" class="plain">Freigabe beenden</button></div></section></div>
 <footer>Nur zu zweit · Ende-zu-Ende verschlüsselt<br>Kartenabrufe bei OpenStreetMap zeigen den Kartenausschnitt. SOS ruft keinen Rettungsdienst.</footer></main>
+<dialog id="callScreen" aria-labelledby="callerName" aria-describedby="callStatus">
+<button id="callSOS" hidden>SOS senden</button>
+<div class="caller">
+<div class="portrait" aria-hidden="true">
+<svg width="80" height="80" viewBox="0 0 80 80" fill="#e2ecf6"><circle cx="40" cy="26" r="15"/><path d="M11 68c1-14 12-22 29-22s28 8 29 22q-30 15-58 0"/></svg>
+</div>
+<h2 id="callerName">Zuhause</h2>
+<div id="callStatus">Eingehender Anruf</div>
+</div>
+<div class="callButtons">
+<button id="endCall"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#handset"/></svg><span id="endLabel">Ablehnen</span></button>
+<button id="acceptCall"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><use href="#handset"/></svg>Annehmen</button>
+</div>
+</dialog>
+<audio id="ringSound" preload="auto" playsinline></audio>
+<dialog id="outputDialog" aria-labelledby="outputTitle">
+<h2 id="outputTitle">Tonausgabe</h2>
+<p>Der Alarm läuft mit voller App-Lautstärke. Über Bluetooth kann der Ton nur am verbundenen Gerät zu hören sein.</p>
+<p>Wähle am Handy unter „Medienausgabe“ den Telefonlautsprecher oder trenne Bluetooth. Stelle die Lautstärke für Medien am Handy ein.</p>
+<select hidden id="outputList" aria-label="Audioausgang"></select>
+<button hidden id="outputPick" class="light">Ausgabegerät wählen</button>
+<p id="outputStatus" role="status"></p>
+<button id="outputDone">Fertig</button>
+</dialog>
 <dialog id="batteryDialog" aria-labelledby="batteryTitle">
 <form id="batteryForm">
 <h2 id="batteryTitle">Akkustand angeben</h2>
@@ -173,4 +253,4 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 </dialog>
 <dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p>Deine Begleitung hat Alarm ausgelöst. Nimm direkt Kontakt auf.</p><button id="soundRetry" hidden>Ton blockiert · Zum Abspielen tippen</button><button id="ack">Gesehen · Ton stoppen</button></dialog>
 <audio id="alarmSound" preload="auto" playsinline></audio>
-<script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/app.js"></script></html>
+<script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/call.js"></script><script src="/app.js"></script></html>

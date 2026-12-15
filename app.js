@@ -12,7 +12,7 @@ if(invited){
 let ctx,ws,online=false,key,room,map,watch,own,remote,lastFix,seen,alarmId,pending,ended=false
 let radio, pairing = 0
 const voiceTag = new TextEncoder().encode('heimweg/voice/pcm16/v1')
-async function transmitFrame(frame, valid) {
+async function transmitFrame(frame, valid, sent) {
  const socket = ws
  if (!online || socket.readyState !== 1 || socket.bufferedAmount > 4096) return
  const iv = crypto.getRandomValues(new Uint8Array(12))
@@ -22,6 +22,7 @@ async function transmitFrame(frame, valid) {
  packet.set(iv)
  packet.set(new Uint8Array(encrypted), iv.length)
  socket.send(packet)
+ sent(hex(iv))
 }
 function enable(){
  ctx??=new AudioContext()
@@ -42,6 +43,10 @@ function radarSound(){
    const wave = Math.sin(phase) + 0.16*Math.sin(phase*2)
    samples[i] = Math.round(32400 * envelope * Math.tanh(1.7*wave) / Math.tanh(1.8))
  }
+ return {url:wavUrl(samples,rate), samples, rate}
+}
+
+function wavUrl(samples, rate) {
  const wav = new Uint8Array(44 + samples.byteLength)
  const view = new DataView(wav.buffer)
  const tag = (offset, name) => wav.set(new TextEncoder().encode(name), offset)
@@ -54,7 +59,7 @@ function radarSound(){
  for(let i=0; i<samples.length; i++) u16(44 + i*2,samples[i])
  let binary = ''
  for(let i=0; i<wav.length; i+=8192) binary += String.fromCharCode(...wav.subarray(i,i+8192))
- return {url:'data:audio/wav;base64,'+btoa(binary), samples, rate}
+ return 'data:audio/wav;base64,'+btoa(binary)
 }
 
 function createAlarm(){
@@ -69,6 +74,7 @@ function createAlarm(){
    if(!job) return
    active = null
    clearTimeout(job.timeout)
+   clearInterval(job.watch)
    media.onended = media.onerror = media.onpause = null
    media.pause()
    job.source?.stop()
@@ -89,16 +95,28 @@ function createAlarm(){
      send({soundBlocked:alarmId})
    }
    if(job.kind === 'test') $('testHint').textContent = 'Ton konnte nicht starten. Bitte erneut tippen und die Website-Einstellungen prüfen.'
-   if(job.kind === 'prepare') $('soundEnable').hidden = false
+ }
+
+ // play() can resolve even when a mobile player then stalls. Watch the
+ // playback clock until the user actually acknowledges the incoming SOS.
+ function monitor(job, clock, fail){
+   clearInterval(job.watch)
+   let last = clock()
+   job.watch = setInterval(() => {
+     if (active !== job) return
+     const now = clock()
+     if (Math.abs(now - last) < 0.02) fail(job)
+     last = now
+   }, 1000)
  }
 
  async function fallback(job){
    if(active !== job || job.fallback) return
    job.fallback = true
+   clearInterval(job.watch)
    clearTimeout(job.timeout)
    media.onerror = media.onpause = media.onended = null
    media.pause()
-   if(job.kind === 'prepare') return blocked(job)
    // Keep the visual SOS and receipt working even if both audio APIs fail.
    job.timeout = setTimeout(() => blocked(job), 1200)
    try {
@@ -115,6 +133,7 @@ function createAlarm(){
      source.onended = () => { if(active === job) stop() }
      source.start()
      clearTimeout(job.timeout)
+     if (source.loop) monitor(job, () => ctx.currentTime, blocked)
    } catch { blocked(job) }
  }
 
@@ -127,7 +146,7 @@ function createAlarm(){
      $('testHint').textContent = 'Tontest · 6 Sekunden. Jetzt mit der Lauter-Taste am Handy einstellen.'
    }
    $('soundRetry').hidden = true
-   if(kind !== 'prepare' && navigator.audioSession){
+   if(navigator.audioSession){
      try {
        job.session = navigator.audioSession.type
        navigator.audioSession.type = 'playback'
@@ -143,24 +162,109 @@ function createAlarm(){
    job.timeout = setTimeout(() => fallback(job), 1800)
    try {
      media.currentTime = 0
-     // Call play directly within the button gesture. On iOS, reuse the
-     // same element for later remote alarms. Pause during its silent lead-in.
      media.play().then(() => {
        if(active !== job || job.fallback) return
        clearTimeout(job.timeout)
-       $('soundEnable').hidden = true
-       if(kind === 'prepare') stop()
+       monitor(job, () => media.currentTime, fallback)
      }).catch(() => fallback(job))
    } catch { fallback(job) }
  }
 
  $('test').onclick = () => active?.kind === 'test' ? stop() : play('test')
- $('soundEnable').onclick = () => play('prepare')
  $('soundRetry').onclick = () => play('alarm')
  window.addEventListener('pagehide',stop)
  return {stop, play}
 }
 const alarm = createAlarm()
+
+// Keep vibration independent of speaker routing and playback permission.
+let buzzing
+function vibrateSOS(active) {
+ clearInterval(buzzing)
+ function vibrate(pattern) {
+   try { navigator.vibrate?.(pattern) } catch {}
+ }
+ if (!active) return vibrate(0)
+ if (!navigator.vibrate) return
+ const pulse = () => vibrate([450,150,450,150,450])
+ pulse()
+ buzzing = setInterval(pulse,3000)
+}
+window.addEventListener('pagehide', () => vibrateSOS(false))
+
+// Some browsers expose a speaker picker. Otherwise the OS owns routing.
+// Keep the choice in this page only. Never open a microphone to list outputs.
+function setupOutput() {
+ const panel = $('outputDialog')
+ const list = $('outputList')
+ const media = $('alarmSound')
+ const devices = navigator.mediaDevices
+ const supported = typeof media.setSinkId === 'function'
+ const picker = supported && typeof devices?.selectAudioOutput === 'function'
+ const status = $('outputStatus')
+ let target = ''
+
+ async function apply(id, label) {
+   const previous = media.sinkId
+   try {
+     await media.setSinkId(id)
+     if (ctx?.setSinkId) await ctx.setSinkId(id)
+     target = id
+     status.textContent = (ctx?.setSinkId ? 'Tonausgabe' : 'Alarmton') + ' · ' + (label || 'Systemstandard')
+     if (!ctx?.setSinkId) status.textContent += '. Sprache und Ersatzton verwenden die Systemausgabe.'
+   } catch {
+     if (media.sinkId !== previous) await media.setSinkId(previous).catch(() => {})
+     status.textContent = 'Ausgabe nicht verfügbar. Bitte am Handy wählen.'
+   }
+ }
+
+ async function refresh() {
+   list.hidden = true
+   if (!supported || !devices?.enumerateDevices) return
+   const outputs = (await devices.enumerateDevices().catch(() => []))
+     .filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default')
+   list.replaceChildren(new Option('Systemstandard',''))
+   for (const [i, device] of outputs.entries()) {
+     list.add(new Option(device.label || 'Ausgang ' + (i+1), device.deviceId))
+   }
+   list.value = target
+   list.hidden = !outputs.length && !target
+ }
+
+ $('outputOpen').onclick = () => {
+   $('outputPick').hidden = !picker
+   panel.showModal()
+   refresh()
+ }
+ $('outputPick').onclick = async () => {
+   try {
+     const device = await devices.selectAudioOutput()
+     await apply(device.deviceId, device.label)
+     refresh()
+   } catch {
+     status.textContent = 'Keine neue Ausgabe gewählt.'
+   }
+ }
+ list.onchange = () => apply(list.value, list.selectedOptions[0].textContent)
+ $('outputDone').onclick = () => panel.close()
+ devices?.addEventListener?.('devicechange', async () => {
+   if (target && devices.enumerateDevices) {
+     const available = await devices.enumerateDevices().catch(() => null)
+     if (available && !available.some(device => device.deviceId === target)) await apply('','')
+   }
+   if (panel.open) refresh()
+ })
+}
+setupOutput()
+
+const simulatedCall = typeof createSimulatedCall === 'function' ? createSimulatedCall({
+ wavUrl,
+ enableAudio: async () => { await enable(); return ctx },
+ pauseRadio: paused => radio?.alarm(paused),
+ stopTest: alarm.stop
+}) : null
+$('test').addEventListener('click', () => simulatedCall?.finish(), true)
+
 $('share').onclick=async()=>{
  try{
  if(navigator.share)return await navigator.share({title:'Heimweg',url:link})
@@ -291,7 +395,7 @@ function connect(){
      const frame=await crypto.subtle.decrypt({
        name:'AES-GCM',iv:data.slice(0,12),additionalData:voiceTag
      },key,data.slice(12))
-     if (session===pairing && socket===ws && online) radio?.play(frame)
+     if (session===pairing && socket===ws && online) radio?.play(frame,hex(data.slice(0,12)))
    } catch { /* Ignore damaged or unauthenticated audio. */ }
    return
  }
@@ -299,16 +403,19 @@ function connect(){
  const p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))
  if(!online||socket!==ws||session!==pairing)return
  if('battery' in p)showBattery(p.battery, false)
+ if(typeof p.voiceReceipt==='string')radio?.confirm(p.voiceReceipt)
  if(typeof p.walkie==='boolean') radio?.peer(p.walkie)
  if(p.xy){draw(p,false);seen-=p.age}
  if(p.sos){
+ simulatedCall?.finish()
  $('batteryDialog').close()
+ $('outputDialog').close()
  radio?.alarm(true)
  alarmId=p.sos
  $('alertBox').showModal()
  send({received:alarmId})
+ vibrateSOS(true)
  alarm.play('alarm')
- navigator.vibrate?.([400,100,400])
  }
  if(p.received&&p.received===pending)report('SOS auf dem anderen Gerät eingegangen.')
  if(p.soundBlocked && p.soundBlocked===pending)report('SOS angekommen, aber der Alarmton konnte nicht starten.')
@@ -409,8 +516,9 @@ function createSosLight() {
 const sosLight = createSosLight()
 
 $('alertBox').oncancel=e=>e.preventDefault()
-$('ack').onclick=()=>{alarm.stop();$('alertBox').close();radio?.alarm(false);send({ack:alarmId})}
+$('ack').onclick=()=>{vibrateSOS(false);alarm.stop();$('alertBox').close();radio?.alarm(false);send({ack:alarmId})}
 $('sos').onclick=()=>{
+ simulatedCall?.finish()
  radio?.interrupt()
  if (online && ws?.readyState === 1) {
    pending=crypto.randomUUID()
@@ -422,13 +530,16 @@ $('sos').onclick=()=>{
  // Do not wait for camera permission before notifying the other phone.
  sosLight.activate()
 }
-$('stop').onclick=()=>{ended=true;alarm.stop();sosLight.stop();radio?.disconnect();navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
+$('stop').onclick=()=>{ended=true;simulatedCall?.finish();alarm.stop();sosLight.stop();radio?.disconnect();navigator.geolocation?.clearWatch(watch);ws?.close();location.replace('/')}
 $('start').onclick=async()=>{
+ simulatedCall?.finish()
+ $('liveActions').prepend($('simulate'))
  sosLight.stop()
- alarm.play('prepare')
+ // The join gesture may resume the audio context, but must never start a sound.
+ alarm.stop()
  try{enable().catch(()=>{})}catch{report('Walkie-Talkie nicht verfügbar')}
  // A failed optional script must not prevent location sharing or SOS.
- if(typeof createRadio==='function') radio=createRadio(ctx,walkie=>send({walkie}),transmitFrame)
+ if(typeof createRadio==='function') radio=createRadio(ctx,send,transmitFrame)
  $('home').hidden=true;$('live').hidden=false
  window.scrollTo(0, 0)
  startBattery()

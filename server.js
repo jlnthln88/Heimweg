@@ -7,6 +7,7 @@ const { WebSocketServer } = require('ws')
 // service is started from a different working directory.
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/call.js', ['call.js', 'application/javascript']],
   ['/voice.js', ['voice.js', 'application/javascript']],
   ['/mic.js', ['mic.js', 'application/javascript']],
   ['/app.js', ['app.js', 'application/javascript']],

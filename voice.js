@@ -1,22 +1,23 @@
 // One radio per page. A press owns its own stream, including while the
 // browser is asking for permission. An old request can never start a new press.
-function createRadio(ctx, announce, transmitFrame) {
+function createRadio(ctx, send, transmitFrame) {
   const box = document.getElementById('radio')
   const button = document.getElementById('talk')
   const label = document.getElementById('talkLabel')
   const hint = document.getElementById('voiceHint')
   const sources = new Set()
   let connected = false, peerReady = null, press = null, muted = false
+  let delivery, lastReceipt = -Infinity
   let moduleReady, endOfAudio = 0, listenTimer, handshakeTimer, listening = false
   const audible = () => ctx?.state === 'running' && !document.hidden
-  const canRecord = Boolean(ctx?.audioWorklet && navigator.mediaDevices?.getUserMedia)
+  const canRecord = Boolean((ctx?.audioWorklet || ctx?.createScriptProcessor) && navigator.mediaDevices?.getUserMedia)
 
   function paint() {
     box.hidden = !connected
     let mode = 'idle', text = 'Zum Sprechen halten'
     if (press) {
-      mode = press.node ? 'send' : 'starting'
-      text = press.node ? (listening ? 'Ihr sprecht beide …' : 'Du sprichst …') : 'Mikrofon startet …'
+      mode = press.started ? 'send' : 'starting'
+      text = press.started ? (listening ? 'Ihr sprecht beide …' : 'Du sprichst …') : 'Mikrofon startet …'
     } else if (!ctx) {
       mode = 'off'
       text = 'Ton nicht verfügbar'
@@ -37,58 +38,157 @@ function createRadio(ctx, announce, transmitFrame) {
     label.textContent = text
   }
 
+  function notify(message = '', kind = 'notice') {
+    hint.dataset.kind = kind
+    hint.textContent = message
+  }
+
+  function cancelReceipt(){
+    clearTimeout(delivery?.timer)
+    delivery = null
+  }
+
+  function confirm(id){
+    if (!delivery?.frames.has(id)) return
+    clearTimeout(delivery.timer)
+    delivery.frames.clear()
+    delivery.received = true
+    notify('Sprachton beim Gegenüber angekommen.', 'arrived')
+    if (!press) cancelReceipt()
+  }
+
   function release(message = '') {
     const current = press
     if (!current) return
     press = null
     clearTimeout(current.timeout)
-    if (current.node) {
+    clearTimeout(current.check)
+    if (current.node?.port) {
       current.node.port.onmessage = null
       current.node.port.postMessage('stop')
-      current.node.disconnect()
-    }
+    } else if (current.node) current.node.onaudioprocess = null
+    current.node?.disconnect()
     current.source?.disconnect()
     current.stream?.getTracks().forEach(track => track.stop())
-    hint.textContent = message
+    if (message) notify(message)
+    else if (!current.started) notify('Zum Sprechen gedrückt halten, bis „Du sprichst“ erscheint.')
+    else if (!current.signal) notify('Kein Mikrofonsignal erkannt. Prüfe das Mikrofon oder Headset.')
+    else if (delivery === current && !current.received) {
+      notify('Warte auf Empfangsbestätigung …')
+      current.timer = setTimeout(() => {
+        if (delivery === current && !current.received) {
+          cancelReceipt()
+          notify('Sprachton nicht bestätigt. Bitte erneut sprechen.')
+        }
+      }, 3500)
+    }
+    if (current.received || message || !current.signal) cancelReceipt()
     paint()
+  }
+
+  // Older browsers and embedded web views sometimes lack AudioWorklet.
+  // Produce the same 24 ms encrypted packets using the legacy audio callback.
+  function legacyMic(frame) {
+    const node = ctx.createScriptProcessor(1024, 1, 1)
+    let offset = 0, phase = 0, sum = 0, count = 0, pcm = new Int16Array(384)
+    node.onaudioprocess = event => {
+      event.outputBuffer.getChannelData(0).fill(0)
+      for (const sample of event.inputBuffer.getChannelData(0)) {
+        sum += sample
+        count++
+        phase += 16000
+        if (phase < ctx.sampleRate) continue
+        phase -= ctx.sampleRate
+        pcm[offset++] = Math.round(Math.max(-1, Math.min(1, sum/count)) * 32767)
+        sum = count = 0
+        if (offset === pcm.length) {
+          frame(pcm.buffer)
+          pcm = new Int16Array(384)
+          offset = 0
+        }
+      }
+    }
+    return node
+  }
+
+  function prepareMic() {
+    if (!canRecord || !ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return false
+    if (!moduleReady) {
+      moduleReady = ctx.audioWorklet.addModule('/mic.js').then(() => true).catch(() => false)
+    }
+    return moduleReady
   }
 
   async function begin(id) {
     if (press || !connected || muted || listening || !peerReady || !canRecord || !audible()) return
-    const current = press = {id}
+    cancelReceipt()
+    const current = press = delivery = {id, frames: new Set()}
     const valid = () => press === current && !document.hidden && connected && !muted
-    hint.textContent = ''
+    notify()
     paint()
-    // Backstop for an interruption that swallows the release event.
     current.timeout = setTimeout(() => release('Für weitere 60 Sekunden erneut halten.'), 60000)
+    const fail = () => {
+      if (press === current) release('Mikrofon unterbrochen. Bitte erneut halten.')
+    }
+    function frame(data) {
+      if (!valid()) return
+      if (!current.started) {
+        current.started = true
+        clearTimeout(current.check)
+        paint()
+      }
+      if (!current.signal && new Int16Array(data).some(x => Math.abs(x) > 32)) current.signal = true
+      transmitFrame(data, valid, token => {
+        if (delivery === current && !current.received) current.frames.add(token)
+      }).catch(fail)
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true},
+        audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true},
         video: false
       })
-      if (typeof id === 'number' && press === current && !button.hasPointerCapture(id)) release()
+      if (typeof id === 'number' && press === current && button.hasPointerCapture && !button.hasPointerCapture(id)) release()
       if (!valid()) {
         stream.getTracks().forEach(track => track.stop())
-        if (!press && connected && !muted) hint.textContent = 'Mikrofon erlaubt. Zum Sprechen erneut halten.'
+        if (!press && connected && !muted) notify('Mikrofon erlaubt. Zum Sprechen erneut halten.')
         return
       }
       current.stream = stream
-      const fail = () => {
-        if (press === current) release('Mikrofon unterbrochen. Bitte erneut halten.')
-      }
       stream.getAudioTracks()[0].onended = fail
-      moduleReady ??= ctx.audioWorklet.addModule('/mic.js')
-      await moduleReady
+      if (ctx.state !== 'running') await ctx.resume()
+      const modern = await Promise.race([prepareMic(), new Promise(ok => setTimeout(() => ok(false), 1000))])
       if (!valid()) return
       if (!audible()) return fail()
       current.source = ctx.createMediaStreamSource(stream)
-      current.node = new AudioWorkletNode(ctx, 'walkie-mic', {channelCount: 1, channelCountMode: 'explicit'})
-      current.node.onprocessorerror = fail
-      current.node.port.onmessage = ({data}) => {
-        if (valid()) transmitFrame(data, valid).catch(fail)
+      const useLegacy = () => {
+        if (!valid()) return
+        if (!ctx.createScriptProcessor) return fail()
+        try {
+          current.source.disconnect()
+          if (current.node) {
+            current.node.port.onmessage = null
+            current.node.port.postMessage('stop')
+            current.node.disconnect()
+          }
+          current.node = legacyMic(frame)
+          current.source.connect(current.node).connect(ctx.destination)
+        } catch { fail() }
       }
-      current.source.connect(current.node).connect(ctx.destination)
-      paint()
+      if (modern) {
+        try {
+          current.node = new AudioWorkletNode(ctx, 'walkie-mic', {channelCount: 1, channelCountMode: 'explicit'})
+          current.node.onprocessorerror = useLegacy
+          current.node.port.onmessage = ({data}) => frame(data)
+          current.source.connect(current.node).connect(ctx.destination)
+        } catch { useLegacy() }
+      } else useLegacy()
+      current.check = setTimeout(() => {
+        if (!valid() || current.started) return
+        if (current.node?.port) {
+          useLegacy()
+          current.check = setTimeout(() => { if (!current.started) fail() }, 1200)
+        } else fail()
+      }, 1200)
     } catch (error) {
       if (press && press !== current) return
       moduleReady = null
@@ -96,12 +196,29 @@ function createRadio(ctx, announce, transmitFrame) {
         'Bitte den Mikrofonzugriff in den Website-Einstellungen erlauben.' :
         'Mikrofon nicht verfügbar. Bitte erneut versuchen.'
       if (press === current) release(reason)
-      else if (connected) hint.textContent = reason
+      else if (connected) notify(reason)
     }
+  }
+
+  // Safari uses a different audio session for Web Audio by default. Select
+  // playback only while listening and restore the old session before recording.
+  let previousSession
+  function listeningMode(on) {
+    try {
+      if (!navigator.audioSession) return
+      if (on && previousSession == null && !press) {
+        previousSession = navigator.audioSession.type
+        navigator.audioSession.type = 'playback'
+      } else if (!on && previousSession != null) {
+        navigator.audioSession.type = previousSession
+        previousSession = undefined
+      }
+    } catch { previousSession = undefined }
   }
 
   function silence() {
     clearTimeout(listenTimer)
+    listeningMode(false)
     for (const source of sources) source.stop()
     sources.clear()
     listening = false
@@ -109,7 +226,7 @@ function createRadio(ctx, announce, transmitFrame) {
     paint()
   }
 
-  function play(frame) {
+  function play(frame, token) {
     if (!connected || !audible() || muted || frame.byteLength !== 768) return
     // A small playout reserve smooths network jitter. Never queue a long backlog.
     const now = ctx.currentTime
@@ -125,15 +242,23 @@ function createRadio(ctx, announce, transmitFrame) {
     sources.add(source)
     const start = endOfAudio <= now ? now + 0.065 : endOfAudio
     source.start(start)
+    // Echo a token from a decoded, non-silent packet. This confirms transport,
+    // not the listener's physical volume or attention.
+    if ((!listening || now - lastReceipt > 0.25) && pcm.some(x => Math.abs(x) > 32)) {
+      lastReceipt = now
+      send({voiceReceipt:token})
+    }
     endOfAudio = start + buffer.duration
     if (!listening) {
       listening = true
+      listeningMode(true)
       hint.textContent = ''
       paint()
     }
     clearTimeout(listenTimer)
     listenTimer = setTimeout(() => {
       listening = false
+      listeningMode(false)
       paint()
     }, (endOfAudio - now) * 1000 + 100)
   }
@@ -141,7 +266,7 @@ function createRadio(ctx, announce, transmitFrame) {
   button.oncontextmenu = event => event.preventDefault()
   button.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0 || button.disabled || !audible()) return
-    button.setPointerCapture(event.pointerId)
+    try { button.setPointerCapture(event.pointerId) } catch { return }
     begin(event.pointerId)
   }
   function finish(id) {
@@ -165,19 +290,29 @@ function createRadio(ctx, announce, transmitFrame) {
     release()
     silence()
   }
+  function recover() {
+    if (!document.hidden && ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
+      ctx.resume().catch(() => {})
+    }
+  }
   function availability() {
-    if (!audible()) interrupt()
-    if (connected) announce(audible() && !muted)
+    // Changing to the mic can briefly interrupt the audio session on phones.
+    if (!audible() && (document.hidden || !press || press.started)) interrupt()
+    if (connected) send({walkie:audible() && !muted})
     paint()
   }
   window.addEventListener('pagehide', interrupt)
-  document.addEventListener('visibilitychange', availability)
+  document.addEventListener('visibilitychange', () => { recover(); availability() })
+  window.addEventListener('pageshow', recover)
+  window.addEventListener('focus', recover)
+  window.addEventListener('pointerup', recover)
   ctx?.addEventListener('statechange', availability)
 
   return {
-    play, interrupt,
+    play, interrupt, confirm,
     connect() {
       connected = true
+      prepareMic()
       hint.textContent = ''
       handshakeTimer = setTimeout(() => {
         if (peerReady === null) hint.textContent = 'Bitte auf beiden Handys die aktuelle App öffnen.'
@@ -198,6 +333,7 @@ function createRadio(ctx, announce, transmitFrame) {
     },
     disconnect() {
       connected = false
+      cancelReceipt()
       peerReady = null
       clearTimeout(handshakeTimer)
       interrupt()
