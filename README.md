@@ -1,10 +1,21 @@
 # Heimweg
 
-## Öffentliche Gruppe
+## Private Familiengruppe
 
-Alle öffnen dieselbe Webadresse und tippen auf „Standort teilen & Gruppe beitreten“. Die Startseite und die Taste „Zur App einladen“ lösen keine Freigabe aus. Die Taste teilt die normale Webadresse über das Systemmenü oder bietet sie zum Kopieren an. Alte private Links öffnen die Startseite. Frühere private Sitzungen treten der Gruppe nicht automatisch bei.
+Öffnet Heimweg auf beiden Handys im Browser, den ihr künftig verwendet. Der Link unter „Zur App einladen“ enthält nur die Webadresse. Er schaltet keinen Zugang frei. Die frühere öffentliche Gruppe ist abgeschaltet.
 
-**Jeder mit der Adresse kann beitreten, auch Fremde.** Wer teilnimmt, teilt seinen genauen Standort, sein Tempo, seinen verfügbaren Akkustand und den freiwilligen Spitznamen mit der ganzen Gruppe. Alle können über das Walkie-Talkie sprechen und SOS auslösen. Die App prüft keine Identitäten. Nummern auf der Karte entsprechen den Einträgen unter der Karte und gelten für die aktuelle Verbindung. Andere Personen können empfangene Informationen weitergeben.
+1. Auf dem ersten Handy „Familie gründen“ wählen. Es zeigt einen achtstelligen Code für fünf Minuten. Später gibt es dort „Handy hinzufügen“.
+2. Auf dem zweiten Handy „Mit Code beitreten“ wählen, den Code eingeben und die Anfrage senden. Beide Seiten geöffnet lassen.
+3. Die sechsstelligen Prüfnummern auf beiden Handys vergleichen. Nur wenn sie übereinstimmen und ihr die Anfrage erwartet habt, auf dem ersten Handy „Handy freigeben“ wählen. Unbekannte Anfragen ablehnen.
+4. Zum Losgehen auf jedem Handy „Standort teilen & starten“ wählen. Die Kopplung selbst startet weder Standort noch Mikrofon. Ein Spitzname ist freiwillig.
+
+Nur das erste Handy kann neue Geräte zulassen. Ein weiteres Handy kann nach Freigabe mit jedem gekoppelten Gerät der Familie kommunizieren, auch wenn das erste offline ist. Alle aktiven Familiengeräte empfangen den Standort, das Tempo, den verfügbaren Akkustand, den Sprechfunk und SOS. Die Freigabe bestätigt ein bestimmtes Browserprofil. Spitznamen und Personen werden nicht überprüft.
+
+### Handy wechseln oder verlieren
+
+In einem anderen Browser, nach dem Löschen der Website-Daten oder nach dem Schließen eines privaten Browserfensters kann eine erneute Kopplung nötig sein. „Kopplung verwalten“ → „Dieses Handy entkoppeln“ löscht den lokalen Zugang nach Bestätigung. Bei Verlust eines Handys auf einem sicheren Gerät die Kopplung löschen, eine neue Familie gründen und die verbliebenen Handys neu koppeln. Die bisherige Familie bleibt für ihre anderen Mitglieder bestehen. Eine Fernsperre einzelner Geräte gibt es nicht. Schützt den Zugriff auf eure Handys mit einer Bildschirmsperre.
+
+## Unterwegs
 
 Die Anzeige „2 verbunden“ zählt das eigene Gerät mit. Die App prüft die Verbindung zu jedem Gegenüber alle drei Sekunden durch eine verschlüsselte Anfrage und Antwort. Nach etwa neun bis zwölf Sekunden ohne Antwort verschwindet das Gerät. Beim Wechsel in den Hintergrund pausiert die Teilnahme. Bei Rückkehr in die geöffnete App verbindet sie sich automatisch wieder. „Freigabe beenden“ verlässt die Gruppe. Ein erneuter Beitritt erfordert wieder einen Tipp.
 
@@ -14,7 +25,9 @@ Auf allen Handys die App im Vordergrund lassen, GPS erlauben und den Medienton e
 
 ## Betrieb
 
-Node.js 22 oder neuer. Im Projektordner `npm ci` und `npm start` ausführen. Einen einzelnen Node-Webdienst mit HTTPS und WebSocket-Weiterleitung auf PORT (Standard 3000) verwenden. Der Server verwaltet die Gruppe im Arbeitsspeicher. Er vermittelt für jede Verbindung neue öffentliche ECDH-Schlüssel. Die Browser verschlüsseln Nachrichten für jedes andere Gerät gesondert mit AES-GCM. Es gibt keine Authentifizierung der Schlüssel und keine Zugangsbeschränkung zur Gruppe. Der Dienst speichert keinen Standortverlauf und keine Sprachaufnahmen.
+Node.js 22 oder neuer. Im Projektordner `npm ci` und `npm start` ausführen. Einen einzelnen Node-Webdienst mit HTTPS und WebSocket-Weiterleitung auf PORT (Standard 3000) verwenden. Der Server verwaltet ausschließlich laufende Verbindungen und kurze Kopplungsvorgänge im Arbeitsspeicher. Ein Serverneustart beendet offene Anfragen. Bereits gekoppelte Browser erkennen ihre Familie weiterhin.
+
+Der Browser speichert einen nicht exportierbaren ECDSA-Schlüssel in IndexedDB. Das erste Gerät signiert die Freigabe für den öffentlichen Schlüssel des neuen Geräts. Beim Verbindungsaufbau prüft der Server die Freigabe und eine Signatur über eine frische Zufallszahl, die Familie und den temporären ECDH-Schlüssel. Für jede Familie gibt es eine getrennte Teilnehmerliste. Auch die Browser prüfen die Signaturen vor dem Schlüsselaustausch. Nachrichten einschließlich Sprachnachrichten werden für jedes Gerät mit AES-GCM verschlüsselt. Heimweg speichert weder einen Standortverlauf noch Sprachaufnahmen. Zugang zu einem entsperrten Gerät oder eine manipulierte App können diese Schutzmaßnahmen beeinträchtigen.
 
 ## SOS-Ton
 
@@ -42,12 +55,14 @@ Die App beim Teilen im Vordergrund lassen und den Bildschirm nicht sperren. Unte
 
 ## Walkie-Talkie
 
-Wenn mindestens eine weitere Person verbunden ist, die Taste „Zum Sprechen halten“ gedrückt halten. Beim ersten Mal das Mikrofon erlauben und bei Bedarf erneut drücken. Sobald „Du sprichst …“ erscheint, wird der Ton live übertragen. Loslassen, Verlassen der App, Verbindungsabbruch und SOS beenden die Aufnahme. Nach spätestens 60 Sekunden muss die Taste erneut gedrückt werden. Das Zuhören benötigt keine Mikrofonfreigabe.
+Wenn „Mikrofon freigeben“ erscheint, die Taste einmal antippen und die Berechtigung erteilen. Dabei wird der Zugriff kurz geprüft und der Mikrofonstream sofort beendet. Anschließend die Taste „Zum Sprechen halten“ gedrückt halten. Bei Browsern ohne Berechtigungsabfrage vorab kann der erste Tastendruck die Freigabe anfordern. Danach erneut halten. Sobald „Du sprichst …“ erscheint, wird der Ton live übertragen. Loslassen, Verlassen der App, Verbindungsabbruch und SOS beenden die Aufnahme. Nach spätestens 60 Sekunden muss die Taste erneut gedrückt werden. Das Zuhören benötigt keine Mikrofonfreigabe.
+
+Auf Android Heimweg direkt in Chrome öffnen. Bei einer Sperre die Mikrofonberechtigung der Website in Chrome und die Android-Berechtigung unter Einstellungen → Apps → Chrome → Berechtigungen → Mikrofon prüfen. Auch der systemweite Mikrofonzugriff in den Schnelleinstellungen muss eingeschaltet sein.
 
 Alle brauchen eine aktuelle App-Version und eine aktive Internetverbindung. Die Übertragung verwendet Web Audio und verschlüsselte WebSocket-Pakete mit 24 ms Mono-Ton pro Paket. Falls AudioWorklet ausfällt, versucht die App die Aufnahme über ScriptProcessorNode. Die App speichert keine Sprachaufnahmen. Ein schlechter Empfang kann Ton verzögern oder ausfallen lassen. „Sprachton angekommen“ nennt das erste Gerät, das mindestens ein Paket mit hörbarem Signal empfangen, entschlüsselt und zur Wiedergabe eingeplant hat. Ob die Person dich gehört hat, kann die App nicht prüfen.
 
 ## Test
 
-Die automatisierten Tests laufen mit Python, Playwright und Chromium unter `/usr/bin/chromium`. Einen separaten lokalen Server mit `npm start` starten und in einem zweiten Terminal `python test.py` ausführen. Bei einem abweichenden Port in beiden Terminals dasselbe PORT setzen.
+Mit `npm test` die Prüfung der Gerätefreigaben ohne laufenden Server ausführen. Die Browsertests laufen mit Python, Playwright und Chromium unter `/usr/bin/chromium`. Einen separaten lokalen Server mit `npm start` starten und in einem zweiten Terminal `python test.py` ausführen. Bei einem abweichenden Port in beiden Terminals dasselbe PORT setzen.
 
-Die Tests verwenden drei getrennte Browserprofile mit simulierten Positionen, Mikrofon und Kameralicht. Sie prüfen unter anderem einseitigen Nachrichtenverlust, automatischen Wiederbeitritt, Einladen, Sprechfunk und SOS-Empfang mit unabhängigen Bestätigungen. Testalarme ausschließlich an einem isolierten lokalen Server auslösen.
+Die Tests verwenden vier getrennte Browserprofile in zwei Familien mit simulierten Positionen, Mikrofon und Kameralicht. Sie prüfen unter anderem Freigabe und Ablehnung, die Trennung der Familien, Wiedererkennung, Mikrofonberechtigungen, einseitigen Nachrichtenverlust, automatischen Wiederbeitritt, Einladen, Sprechfunk und SOS-Empfang mit unabhängigen Bestätigungen. Testalarme ausschließlich an einem isolierten lokalen Server auslösen.

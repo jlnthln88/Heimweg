@@ -1,6 +1,4 @@
-// Fresh, unauthenticated ECDH keys protect the contents from a passive relay.
-// Anyone who joins the public group is an intended recipient.
-function createGroup({status, joined, left, receive, audio, profile}) {
+function createGroup({family, status, joined, left, receive, audio, profile, rejected}) {
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
   const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2,'0')).join('')
@@ -45,10 +43,14 @@ function createGroup({status, joined, left, receive, audio, profile}) {
       seal(p,1,frame,() => p.online && valid(),sent)))
   }
 
-  async function keyFor(encoded) {
+  // Check membership and the signature on the ephemeral ECDH key before
+  // sending even the first encrypted probe to a device in the directory.
+  async function keyFor(identity) {
+    const priv = keys.privateKey
+    const encoded = await family.checkPeer(identity)
     const raw = Uint8Array.from(encoded.match(/../g), code => parseInt(code,16))
     const pub = await crypto.subtle.importKey('raw',raw,{name:'ECDH',namedCurve:'P-256'},false,[])
-    return crypto.subtle.deriveKey({name:'ECDH',public:pub},keys.privateKey,
+    return crypto.subtle.deriveKey({name:'ECDH',public:pub},priv,
       {name:'AES-GCM',length:256},false,['encrypt','decrypt'])
   }
 
@@ -140,7 +142,7 @@ function createGroup({status, joined, left, receive, audio, profile}) {
   function connect() {
     if (socket || !usable()) return
     clearTimeout(retry)
-    const ws = socket = new WebSocket(location.origin.replace(/^http/,'ws') + '/gruppe')
+    const ws = socket = new WebSocket(family.endpoint)
     ws.binaryType = 'arraybuffer'
     lastSync = Date.now()
     function reconnect() {
@@ -148,20 +150,32 @@ function createGroup({status, joined, left, receive, audio, profile}) {
       reset()
       if (usable()) retry = setTimeout(connect,1500)
     }
-    ws.onclose = reconnect
-    ws.onopen = async () => {
+    ws.onclose = event => {
+      if (ws !== socket) return
+      if (event.code === 4003 || event.code === 4010) {
+        stopped = true
+        reset()
+        rejected(event.code)
+      } else reconnect()
+    }
+    async function login(nonce) {
       try {
         const pair = await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveKey'])
         const pub = await crypto.subtle.exportKey('raw',pair.publicKey)
         if (socket !== ws || ws.readyState !== 1) return
+        const proof = await family.authenticate(nonce,hex(pub))
+        if (socket !== ws || ws.readyState !== 1) return
         keys = pair
-        ws.send(hex(pub))
+        ws.send(JSON.stringify(proof))
       } catch { reconnect() }
     }
     ws.onmessage = ({data}) => {
       if (ws !== socket || !usable()) return
-      if (typeof data === 'string') sync(JSON.parse(data))
-      else packet(data).catch(() => {}) // Discard damaged or unauthenticated messages.
+      if (typeof data === 'string') {
+        const message = JSON.parse(data)
+        if (message.challenge) login(message.challenge)
+        else sync(message)
+      } else packet(data).catch(() => {}) // Discard damaged or unauthenticated messages.
     }
     pulse = setInterval(() => {
       if (Date.now() - lastSync > (self ? 10000 : 30000)) return reconnect()

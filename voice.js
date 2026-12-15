@@ -12,6 +12,64 @@ function createRadio(ctx, send, transmitFrame) {
   const audible = () => ctx?.state === 'running' && !document.hidden
   const canRecord = Boolean((ctx?.audioWorklet || ctx?.createScriptProcessor) && navigator.mediaDevices?.getUserMedia)
 
+  // A browser permission dialog cancels the long press on many phones.
+  // Request access with a separate tap and immediately release the stream.
+  const micHelp = document.getElementById('micHelp')
+  let needsPermission = false, requesting = false
+  const accessHint = /Android/i.test(navigator.userAgent) ?
+    'Erlaube das Mikrofon in den Website-Einstellungen und unter Android in den App-Berechtigungen deines Browsers. Prüfe auch den Mikrofonzugriff in den Schnelleinstellungen.' :
+    'Erlaube das Mikrofon für Heimweg in den Website-Einstellungen und für deinen Browser am Handy.'
+  const inputOptions = {
+    audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true},
+    video: false
+  }
+  function micError(error) {
+    if (['NotAllowedError','SecurityError'].includes(error.name)) {
+      needsPermission = true
+      return accessHint
+    }
+    if (error.name === 'NotReadableError' || error.name === 'AbortError') {
+      return 'Mikrofon nicht verfügbar. Beende andere Anrufe oder Aufnahmen und versuche es erneut.'
+    }
+    if (error.name === 'NotFoundError') return 'Kein Mikrofon gefunden. Prüfe das angeschlossene Headset.'
+    return 'Mikrofon konnte nicht starten. Bitte im normalen Handy-Browser öffnen und erneut versuchen.'
+  }
+
+  async function checkPermission() {
+    if (!canRecord) {
+      micHelp.textContent = 'Dieser Browser ermöglicht nur Zuhören. Öffne Heimweg direkt in Chrome oder Safari. In einem anderen Browser musst du das Handy neu koppeln.'
+      return
+    }
+    if (!navigator.permissions?.query) return
+    try {
+      const permission = await navigator.permissions.query({name:'microphone'})
+      const update = () => {
+        needsPermission = permission.state !== 'granted'
+        micHelp.textContent = permission.state === 'denied' ? accessHint : ''
+        paint()
+      }
+      permission.onchange = update
+      update()
+    } catch { /* Without Permissions API use the ordinary press gesture. */ }
+  }
+
+  async function allowMic() {
+    if (requesting || !connected || !peerReady || muted || listening || !canRecord) return
+    requesting = true
+    paint()
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(inputOptions)
+      stream.getTracks().forEach(track => track.stop())
+      needsPermission = false
+      micHelp.textContent = 'Mikrofon erlaubt. Jetzt zum Sprechen die Taste gedrückt halten.'
+    } catch (error) {
+      micHelp.textContent = micError(error)
+    } finally {
+      requesting = false
+      paint()
+    }
+  }
+
   function paint() {
     box.hidden = !connected
     let mode = 'idle', text = 'Zum Sprechen halten'
@@ -31,9 +89,12 @@ function createRadio(ctx, send, transmitFrame) {
       mode = 'off'
       text = !canRecord ? 'Nur Zuhören möglich' : peerReady === null ?
         'Walkie-Talkie verbinden …' : 'Sprechpause'
+    } else if (requesting || needsPermission) {
+      mode = 'permit'
+      text = requesting ? 'Warte auf Erlaubnis …' : 'Mikrofon freigeben'
     }
     button.dataset.mode = mode
-    button.disabled = ['listen','off'].includes(mode)
+    button.disabled = requesting || ['listen','off'].includes(mode)
     button.setAttribute('aria-pressed', String(mode === 'send'))
     label.textContent = text
   }
@@ -120,7 +181,8 @@ function createRadio(ctx, send, transmitFrame) {
   }
 
   async function begin(id) {
-    if (press || !connected || muted || listening || !peerReady || !canRecord || !audible()) return
+    if (press || requesting || needsPermission || !connected || muted || listening || !peerReady || !canRecord || !audible()) return
+    micHelp.textContent = ''
     cancelReceipt()
     const current = press = delivery = {id, frames: new Set()}
     const valid = () => press === current && !document.hidden && connected && !muted
@@ -143,10 +205,7 @@ function createRadio(ctx, send, transmitFrame) {
       }).catch(fail)
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true},
-        video: false
-      })
+      const stream = await navigator.mediaDevices.getUserMedia(inputOptions)
       if (typeof id === 'number' && press === current && button.hasPointerCapture && !button.hasPointerCapture(id)) release()
       if (!valid()) {
         stream.getTracks().forEach(track => track.stop())
@@ -192,11 +251,10 @@ function createRadio(ctx, send, transmitFrame) {
     } catch (error) {
       if (press && press !== current) return
       moduleReady = null
-      const reason = error.name === 'NotAllowedError' ?
-        'Bitte den Mikrofonzugriff in den Website-Einstellungen erlauben.' :
-        'Mikrofon nicht verfügbar. Bitte erneut versuchen.'
-      if (press === current) release(reason)
-      else if (connected) notify(reason)
+      if (press === current) release()
+      notify()
+      micHelp.textContent = micError(error)
+      paint()
     }
   }
 
@@ -266,7 +324,7 @@ function createRadio(ctx, send, transmitFrame) {
 
   button.oncontextmenu = event => event.preventDefault()
   button.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0 || button.disabled || !audible()) return
+    if (!event.isPrimary || event.button !== 0 || button.dataset.mode !== 'idle' || !audible()) return
     try { button.setPointerCapture(event.pointerId) } catch { return }
     begin(event.pointerId)
   }
@@ -277,12 +335,13 @@ function createRadio(ctx, send, transmitFrame) {
     button.addEventListener(type, event => finish(event.pointerId))
   }
   button.onkeydown = event => {
-    if (!['Space','Enter'].includes(event.code) || !audible()) return
+    if (!['Space','Enter'].includes(event.code) || button.dataset.mode === 'permit' || !audible()) return
     event.preventDefault()
     if (!event.repeat) begin(event.code)
   }
   button.onkeyup = event => finish(event.code)
   button.onclick = () => {
+    if (button.dataset.mode === 'permit') return allowMic()
     if (ctx && !audible()) ctx.resume().catch(() => { hint.textContent = 'Bitte den Medienton prüfen.' })
   }
   button.onblur = () => release()
@@ -309,6 +368,7 @@ function createRadio(ctx, send, transmitFrame) {
   window.addEventListener('pointerup', recover)
   ctx?.addEventListener('statechange', availability)
 
+  checkPermission()
   return {
     play, interrupt, confirm,
     ready: () => audible() && !muted,

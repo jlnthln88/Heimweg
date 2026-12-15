@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id)
 // Discard private links from previous releases without using their secret.
 if (location.hash || location.search) history.replaceState(null,'','/')
+const family = createFamily()
 let ctx, group, radio, map, watch, lastFix, pending, online = false
 function enable(){
  ctx??=new AudioContext()
@@ -250,7 +251,7 @@ $('inviteApp').onclick = async () => {
  if (navigator.share) {
    try {
      await navigator.share({title:'Heimweg',url,
-       text:'Komm in die öffentliche Heimweg-Gruppe. Wer beitritt, teilt seinen Standort mit allen in der Gruppe.'})
+       text:'Öffne Heimweg und wähle „Mit Code beitreten“. Für unsere private Familie koppeln wir die Handys einmal gemeinsam.'})
      return
    } catch (error) {
      if (error.name === 'AbortError') return
@@ -502,7 +503,12 @@ function replyToAlarms(field) {
 
 function createLiveGroup() {
  return createGroup({
-   status:setGroupStatus, joined, left, receive,
+   family, status:setGroupStatus, joined, left, receive,
+   rejected(code) {
+     $('statusText').textContent = 'Getrennt'
+     report(code === 4010 ? 'Heimweg ist in einem anderen Tab aktiv. Bitte wechsle dorthin.' :
+       'Kopplung konnte nicht bestätigt werden. Bitte Heimweg neu öffnen.')
+   },
    audio: (peer,frame,token) => radio?.play(frame,token,label(peer),
      voiceReceipt => group.sendTo(peer,{voiceReceipt})),
    profile: () => ({name:me.nickname, battery, walkie:radio?.ready() || false})
@@ -677,9 +683,9 @@ function followPosition() {
  navigator.wakeLock?.request('screen').catch(()=>{})
 }
 
-// Only the new, explicitly public join screen can start this connection.
+// Remembering an approved browser never starts location sharing by itself.
 $('start').onclick = () => {
- if (group || !$('publicNotice') || typeof createGroup !== 'function') return
+ if (group || !family.ready() || typeof createGroup !== 'function') return
  simulatedCall?.finish()
  $('liveActions').prepend($('simulate'))
  sosLight.stop()

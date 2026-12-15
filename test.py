@@ -6,8 +6,8 @@ import tempfile
 import wave
 from playwright.sync_api import sync_playwright, expect
 
-def phone(browser, latitude, automatic=False, name=''):
-    # Never send test GPS, microphone input or alarms to a public group.
+def phone(browser, latitude, automatic=False):
+    # Use isolated browser profiles and synthetic GPS.
     url = 'http://localhost:' + str(int(os.environ.get('PORT','3000')))
     page = browser.new_page(viewport=dict(width=375, height=800), has_touch=True,
                             permissions=['geolocation','microphone'],
@@ -82,7 +82,9 @@ def phone(browser, latitude, automatic=False, name=''):
         page.click('#lightTest')
         assert not page.evaluate('torchTest.on')
     assert page.evaluate('!window.testSocket')
-    expect(page.locator('#publicNotice')).to_contain_text('Öffentliche Gruppe')
+    expect(page.locator('#privacy')).to_contain_text('Private Familiengruppe')
+    expect(page.locator('#createFamily')).to_be_visible()
+    expect(page.locator('#start')).to_be_hidden()
     expect(page.locator('#share')).to_have_count(0)
     if automatic:
         page.evaluate('''() => {
@@ -91,9 +93,64 @@ def phone(browser, latitude, automatic=False, name=''):
         page.click('#inviteApp')
         assert page.evaluate('shared.url') == url + '/'
         assert page.evaluate('!window.testSocket')
-        assert 'öffentlich' in page.evaluate('shared.text')
+        assert 'private Familie' in page.evaluate('shared.text')
+    return page
+
+
+def family_code(host):
+    expect(host.locator('#pairNumber')).to_be_visible(timeout=12000)
+    code = host.locator('#pairNumber').inner_text().replace(' ','')
+    assert len(code) == 8 and code.isdigit()
+    return code
+
+
+def request_pair(guest, code):
+    guest.click('#joinFamily')
+    guest.fill('#pairCode', code)
+    guest.click('#pairForm button')
+
+
+def pair(host,guest,deny=False):
+    host.click('#addDevice')
+    code = family_code(host)
+    request_pair(guest,code)
+    for page in (host,guest):
+        expect(page.locator('#pairTitle')).to_have_text('Prüfnummer vergleichen')
+    assert host.locator('#pairNumber').inner_text() == guest.locator('#pairNumber').inner_text()
+    expect(guest.locator('#start')).to_be_hidden()
+    assert guest.evaluate('!group && !mics.length && !audioStarts.length')
+    if deny:
+        host.click('#pairCancel')
+        expect(guest.locator('#pairTitle')).to_have_text('Nicht gekoppelt')
+        guest.click('#pairCancel')
+        request_pair(guest,code)
+        expect(guest.locator('#pairTitle')).to_have_text('Nicht gekoppelt')
+        guest.click('#pairCancel')
+        expect(guest.locator('#start')).to_be_hidden()
+        return
+    host.click('#pairApprove')
+    expect(host.locator('#pairTitle')).to_have_text('Handy freigegeben')
+    expect(guest.locator('#pairTitle')).to_have_text('Handy gekoppelt')
+    for page in (host,guest):
+        page.click('#pairCancel')
+    expect(guest.locator('#addDevice')).to_be_hidden()
+    assert host.locator('#familyId').inner_text() == guest.locator('#familyId').inner_text()
+
+
+def found(page):
+    page.click('#createFamily')
+    family_code(page)
+    page.click('#pairCancel')
+    expect(page.locator('#addDevice')).to_be_visible()
+
+
+def start(page, name, automatic=False):
+    url = page.evaluate('location.origin')
+    page.reload()
+    expect(page.locator('#start')).to_be_visible()
+    assert page.evaluate('!window.testSocket && !mics.length && !audioStarts.length')
     if name:
-        page.fill('#nickname', name)
+        page.fill('#nickname',name)
     page.click('#start')
     if automatic:
         page.evaluate('''() => {
@@ -228,11 +285,12 @@ def check_blocked_autoplay(a, b):
     print('Web Audio takes over when autoplay is denied and stops on confirmation', flush=True)
 
 
-def check_group(a, b, browser):
+def check_group(a, b, c):
     # The initial simulated GPS measurements can now be over 20 seconds old.
     a.context.set_geolocation(dict(latitude=52.0001,longitude=13))
     b.context.set_geolocation(dict(latitude=52.0011,longitude=13))
-    c = phone(browser, 52.002, name='Lou')
+    c.context.set_geolocation(dict(latitude=52.0021,longitude=13))
+    start(c,'Lou')
     for page in (a, b, c):
         expect(page.locator('#statusText')).to_have_text('● 3 verbunden')
         expect(page.locator('#people article')).to_have_count(3)
@@ -271,10 +329,70 @@ def check_group(a, b, browser):
     print('Group map, live speech, SOS, receipts and leave OK', flush=True)
 
 
+def check_android_mic(sender, receiver):
+    # Simulate the first Android permission dialog interrupting the gesture.
+    sender.add_init_script("""
+        Object.defineProperty(navigator,'userAgent',{value:'Android Chrome'})
+        const query = navigator.permissions.query.bind(navigator.permissions)
+        navigator.permissions.query = async opts => opts.name === 'microphone'
+           ? {state:'prompt'} : query(opts)
+        const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        let denied = true
+        navigator.mediaDevices.getUserMedia = async opts => {
+            if (denied) {
+                denied = false
+                throw new DOMException('Denied','NotAllowedError')
+            }
+            if (!mics.length) {
+                window.dispatchEvent(new Event('blur'))
+                await new Promise(resolve => setTimeout(resolve,200))
+            }
+            return capture(opts)
+        }
+    """)
+    before = receiver.evaluate('framesPlayed')
+    start(sender,'Kim')
+    expect(sender.locator('#talk')).to_have_attribute('data-mode','permit')
+    sender.tap('#talk')
+    expect(sender.locator('#micHelp')).to_contain_text('Android')
+    sender.tap('#talk')
+    expect(sender.locator('#talk')).to_have_attribute('data-mode','idle')
+    check_mic_off(sender)
+    assert receiver.evaluate('framesPlayed') == before
+    # Hold the real touch target using Chromium's touch input.
+    button = sender.locator('#talk')
+    button.scroll_into_view_if_needed()
+    box = button.bounding_box()
+    touch = sender.context.new_cdp_session(sender)
+    point = dict(x=box['x']+box['width']/2, y=box['y']+box['height']/2)
+    touch.send('Input.dispatchTouchEvent',dict(type='touchStart',touchPoints=[point]))
+    try:
+        expect(button).to_have_attribute('data-mode','send')
+        expect(sender.locator('#voiceHint')).to_have_attribute('data-kind','arrived')
+    finally:
+        touch.send('Input.dispatchTouchEvent',dict(type='touchEnd',touchPoints=[]))
+        touch.detach()
+    check_mic_off(sender)
+    assert receiver.evaluate('framesPlayed') > before
+    expect(receiver.locator('#talk')).to_have_attribute('data-mode','idle')
+    print('Mic denial, permission interrupted by blur and touch-to-talk recovery OK', flush=True)
+
+
 def check_session(browser):
-    a = phone(browser, 52, automatic=True, name='Sam')
+    a = phone(browser, 52, automatic=True)
+    b = phone(browser, 52.001)
+    c = phone(browser, 52.002)
+    outsider = phone(browser, 48)
+    found(a)
+    found(outsider)
+    pair(a,b,deny=True)
+    pair(a,b)
+    pair(a,c)
+    print('Pairing requires approval, a rejected code cannot be reused', flush=True)
+    start(outsider,'Sam')
+    start(a,'Sam',automatic=True)
     expect(a.locator('#statusText')).to_have_text('Nur du hier')
-    b = phone(browser, 52.001, name='Kim')
+    start(b,'Kim')
     for page in (a, b):
         expect(page.locator('path.leaflet-interactive')).to_have_count(2, timeout=10000)
     check_quiet_connection(a, b)
@@ -310,7 +428,12 @@ def check_session(browser):
     check_battery(a, b)
     for page in (a,b):
         page.evaluate('audioStarts.length = 0')
-    check_group(a,b,browser)
+    check_group(a,b,c)
+    expect(outsider.locator('#statusText')).to_have_text('Nur du hier')
+    assert outsider.evaluate('!group.active().length && !audioStarts.length && !pending')
+    expect(outsider.locator('.peer')).to_have_count(0)
+    print('Unrelated family receives no position, voice or SOS', flush=True)
+    outsider.close()
     b.evaluate('ctx.suspend()')
     b.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(b.locator('#talk')).to_have_attribute('data-mode','idle')
@@ -320,6 +443,7 @@ def check_session(browser):
     a.click('#outputDone')
     talk(a, b)
     talk(b, a)
+    check_android_mic(b, a)
     hold(b)
     a.click('#sos')
     b.wait_for_selector('#ack')
@@ -349,6 +473,11 @@ def check_session(browser):
     check_mic_off(a)
     expect(a.locator('.peer')).to_have_count(0)
     a.mouse.up()
+    b.click('#familyOptions summary')
+    b.click('#forgetDevice')
+    b.click('#confirmForget')
+    expect(b.locator('#createFamily')).to_be_visible()
+    expect(b.locator('#start')).to_be_hidden()
     print('SOS and disconnect during speech OK', flush=True)
 
 
