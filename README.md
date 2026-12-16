@@ -2,18 +2,23 @@
 
 ## Private Familiengruppe
 
-Öffnet Heimweg auf beiden Handys im Browser, den ihr künftig verwendet. Bereits gekoppelte Geräte bleiben freigegeben. „App teilen“ verschickt nur die normale Webadresse und gewährt keinen Zugang.
+1. Heimweg auf beiden Handys öffnen und auf beiden „Handys verbinden“ antippen. Das funktioniert auch bei unterschiedlichen Netzen und schon gespeicherten Gruppen.
+2. Vergleicht gemeinsam die drei Bilder auf den Displays. Nur wenn ihr auf beiden Handys dieselben Motive in derselben Reihenfolge seht, tippt ihr beide auf „Verbinden & Standort teilen“. Erlaubt bei Bedarf den Standortzugriff. Die Karte öffnet sich automatisch.
+3. Ab dem nächsten Mal auf beiden Handys im gleichen Browser wie zuvor „Heimweg starten“ antippen. Bei „2 verbunden“ seid ihr zusammen unterwegs.
 
-1. Auf dem ersten Handy „Familie gründen“ wählen. Für eine bestehende Familie „Handy einladen“ wählen.
-2. Auf „Einladung teilen“ tippen, die Einladung privat an eine Person senden und zu Heimweg zurückkehren. Die Einladung gilt einmalig für fünf Minuten.
-3. Auf dem zweiten Handy den Link direkt im Browser öffnen und „Einladung annehmen“ wählen. Auf dem ersten Handy „Handy freigeben“ antippen. Nur bestätigen, wenn die eingeladene Person gerade beitritt. Bei einer unerwarteten Anfrage „Ablehnen“ wählen und eine neue Einladung senden.
-4. Zum Losgehen auf jedem Handy „Standort teilen & starten“ wählen. Die Kopplung selbst startet weder Standort noch Mikrofon. Ein Spitzname ist freiwillig.
+Die Suche verbindet zeitgleich suchende Geräte auf diesem Server miteinander. Es gibt keine Prüfung von Nähe oder Personen. Dabei kann auch ein fremdes Gerät vorgeschlagen werden. Bei unterschiedlichen Bildern oder wenn ihr die Bilder des anderen Handys nicht kennt, brecht ab. Startet die Suche bei Bedarf gemeinsam erneut. Für die Suche und die Bestätigung habt ihr jeweils 90 Sekunden. Die App muss im Vordergrund bleiben.
 
-Nur das erste Handy kann neue Geräte zulassen. Ein weiteres Handy kann nach Freigabe mit jedem gekoppelten Gerät der Familie kommunizieren, auch wenn das erste offline ist. Alle aktiven Familiengeräte empfangen den Standort, das Tempo, den verfügbaren Akkustand, den Sprechfunk und SOS. Die Freigabe bestätigt ein bestimmtes Browserprofil. Spitznamen und Personen werden nicht überprüft.
+Bei „Nur du hier“ prüft zuerst, ob ihr beide „Heimweg starten“ gewählt habt. Falls ihr bisher in verschiedenen Gruppen wart, könnt ihr auch direkt von der Karte aus „Handys verbinden“ wählen. Damit endet die laufende Freigabe. Erst nach beidseitiger Bestätigung beginnt eine neue Freigabe.
+
+### Zusätzliche Handys und gespeicherte Gruppen
+
+„Handys verbinden“ startet eine neue private Gruppe zu zweit. Andere Geräte aus vorherigen Gruppen sind darin nicht enthalten. Unter „Name & Verbindung“ könnt ihr optional einen Spitznamen für den Heimweg eintragen oder zur letzten gespeicherten Gruppe zurückwechseln. Pro Browser bleiben die aktuelle und die unmittelbar vorherige Gruppe gespeichert. Nur die aktive Gruppe wird beim Start verwendet.
+
+Um eine bestehende Gruppe zu erweitern, wählt auf dem zuerst suchenden Handy der ursprünglichen Kopplung „Name & Verbindung“ und dann „Handy zur Gruppe hinzufügen“. Auf dem neuen Handy „Handys verbinden“ antippen. Vergleicht die Bilder und achtet auf den Hinweis zur bestehenden Gruppe. Alle aktiven Mitglieder dieser Gruppe erhalten Standort, Tempo, verfügbaren Akkustand, Sprechfunk und SOS. Die anderen Handys können auch ohne das erste Gerät miteinander kommunizieren.
 
 ### Handy wechseln oder verlieren
 
-In einem anderen Browser, nach dem Löschen der Website-Daten oder nach dem Schließen eines privaten Browserfensters kann eine erneute Kopplung nötig sein. „Kopplung verwalten“ → „Dieses Handy entkoppeln“ löscht den lokalen Zugang nach Bestätigung. Bei Verlust eines Handys auf einem sicheren Gerät die Kopplung löschen, eine neue Familie gründen und die verbliebenen Handys neu koppeln. Die bisherige Familie bleibt für ihre anderen Mitglieder bestehen. Eine Fernsperre einzelner Geräte gibt es nicht. Schützt den Zugriff auf eure Handys mit einer Bildschirmsperre.
+In einem anderen Browser, nach dem Löschen der Website-Daten oder nach dem Schließen eines privaten Browserfensters kann eine erneute Kopplung nötig sein. „Name & Verbindung“ → „Dieses Handy entkoppeln“ löscht nach Bestätigung alle lokalen Zugänge. Bei Verlust eines Handys verbindet die verbliebenen Geräte in einer neuen Gruppe und wechselt nicht zurück zur alten Gruppe. Die bisherige Gruppe bleibt für ihre anderen Mitglieder bestehen. Eine Fernsperre einzelner Geräte gibt es nicht. Schützt den Zugriff auf eure Handys mit einer Bildschirmsperre.
 
 ## Unterwegs
 
@@ -27,7 +32,7 @@ Auf allen Handys die App im Vordergrund lassen, GPS erlauben und den Medienton e
 
 Node.js 22 oder neuer. Im Projektordner `npm ci` und `npm start` ausführen. Einen einzelnen Node-Webdienst mit HTTPS und WebSocket-Weiterleitung auf PORT (Standard 3000) verwenden. Der Server verwaltet ausschließlich laufende Verbindungen und kurze Kopplungsvorgänge im Arbeitsspeicher. Ein Serverneustart beendet offene Anfragen. Bereits gekoppelte Browser erkennen ihre Familie weiterhin.
 
-Die Einladung enthält ein einmaliges Geheimnis im URL-Fragment. Der Browser entfernt das Fragment aus der Adresszeile und überträgt das Geheimnis nicht an den Heimweg-Server. Die Geräte weisen sich damit per HMAC gegenseitig nach, dass ihre öffentlichen Schlüssel zu dieser Einladung gehören. Die erste Anfrage bindet die Einladung an ein Gerät. Ein Link allein genügt nicht zum Beitritt. Andere Personen mit einer Kopie könnten ebenfalls eine Anfrage stellen. Teilt die Einladung deshalb nur über einen vertrauten Kanal.
+Die Suche läuft unabhängig von den aktiven Gruppen. Sie übermittelt öffentliche Schlüssel, zufällige Herausforderungen und Signaturen. Während der Suche werden keine Namen, Standorte oder Sprachdaten ausgetauscht. Die drei Bilder werden auf beiden Handys aus den beiden öffentlichen Schlüsseln, den frischen Herausforderungen und der Art der Verbindung berechnet. Beide Handys signieren nach dem jeweiligen Antippen genau diesen Vorschlag. Das erste Gerät prüft die zweite Bestätigung vor Ausstellung der Freigabe. Die Karte öffnet sich erst, wenn beide Browser die Speicherung bestätigt haben. Ein Abbruch oder eine Zeitüberschreitung beendet die Suche. Alte Einladungsadressen öffnen nur die Startseite.
 
 Der Browser speichert einen nicht exportierbaren ECDSA-Schlüssel in IndexedDB. Das erste Gerät signiert die Freigabe für den öffentlichen Schlüssel des neuen Geräts. Beim Verbindungsaufbau prüft der Server die Freigabe und eine Signatur über eine frische Zufallszahl, die Familie und den temporären ECDH-Schlüssel. Für jede Familie gibt es eine getrennte Teilnehmerliste. Auch die Browser prüfen die Signaturen vor dem Schlüsselaustausch. Nachrichten einschließlich Sprachnachrichten werden für jedes Gerät mit AES-GCM verschlüsselt. Heimweg speichert weder einen Standortverlauf noch Sprachaufnahmen. Zugang zu einem entsperrten Gerät oder eine manipulierte App können diese Schutzmaßnahmen beeinträchtigen.
 

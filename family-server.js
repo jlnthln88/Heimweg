@@ -28,80 +28,69 @@ function serveFamilies(server) {
   // Retire /gruppe entirely. The old public clients must never enter a family.
   const hub = new WebSocketServer({server,path:'/familie',maxPayload:1536})
   const families = new Map()
-  const offers = new Map()
+  let waiting
   const attempts = new Map()
   const send = (s, data) => {
     if (s?.readyState === 1) s.send(JSON.stringify(data))
   }
-  function finish(pair, result) {
-    if (pair.done) return
-    pair.done = true
-    clearTimeout(pair.timeout)
-    offers.delete(pair.ticket)
-    for (const s of [pair.host,pair.guest]) {
-      if (!s) continue
-      s.phase = 'closed'
-      send(s,result)
-      s.close()
+  function finish(s, result) {
+    for (const phone of s.pair ? [s.pair.host,s.pair.guest] : [s]) {
+      if (phone.phase === 'closed') continue
+      if (waiting === phone) waiting = null
+      clearTimeout(phone.timeout)
+      phone.phase = 'closed'
+      send(phone,result)
+      phone.close()
     }
   }
-
-  function invalid(s) {
-    send(s,{error:'invalid'})
-    s.close()
+  function expire(s) {
+    clearTimeout(s.timeout)
+    s.timeout = setTimeout(() => finish(s,{error:'expired'}),90000)
   }
 
-  // The fragment secret never reaches the relay. The two browsers exchange
-  // keyed proofs of their device keys through a short-lived rendezvous.
-  function pairDevice(s, {role,device,signature,ticket,tag}) {
-    if (typeof ticket !== 'string' || (ticket && !/^[a-f0-9]{24}$/.test(ticket)) ||
-        typeof tag !== 'string' || !/^[a-f0-9]{64}$/.test(tag) ||
-        !verified(device,proofText(role,s.nonce,device,ticket+tag),signature)) return invalid(s)
-    const host = role === 'host'
-    let pair = offers.get(ticket)
-    if (host && !ticket) {
-      const id = randomBytes(12).toString('hex')
-      pair = {ticket:id,root:device,hostTag:tag}
-      pair.timeout = setTimeout(() => finish(pair,{error:'expired'}),300000)
-      offers.set(id,pair)
+  // Discovery is opt-in and separate from live rooms. Only two searching
+  // sockets can see a proposal. It contains no profile or location data.
+  function find(s,{device,mode,signature}) {
+    const count = (attempts.get(s.address) || 0) + 1
+    attempts.set(s.address,count)
+    if (count > 30) return finish(s,{error:'limit'})
+    if (!['new','add'].includes(mode) ||
+        !verified(device,proofText('find',s.nonce,device,mode),signature)) {
+      return finish(s,{error:'invalid'})
     }
-    if (!pair) return invalid(s)
-    if (host) {
-      if (pair.root !== device || pair.hostTag !== tag) return invalid(s)
-    } else {
-      const count = (attempts.get(s.address) || 0) + 1
-      attempts.set(s.address,count)
-      if (count > 30) {
-        send(s,{error:'limit'})
-        return s.close()
-      }
-      // The first request binds this invitation to one device, even during
-      // reconnection. Link previews cannot claim it by merely loading HTML.
-      if (pair.root === device || (pair.device && (pair.device !== device || pair.guestTag !== tag))) {
-        return invalid(s)
-      }
-      pair.device = device
-      pair.guestTag = tag
-    }
-    const slot = host ? 'host' : 'guest'
-    const old = pair[slot]
-    pair[slot] = s
-    if (old) {
-      old.phase = 'closed'
-      old.close()
-    }
-    s.pair = pair
+    s.device = device
+    s.mode = mode
     s.phase = 'waiting'
-    if (host && !pair.device) send(s,{ticket:pair.ticket})
-    if (pair.device) {
-      const match = {root:pair.root,device:pair.device}
-      if (pair.host) {
-        pair.host.phase = 'approve'
-        send(pair.host,{match:{...match,tag:pair.guestTag}})
-      }
-      send(pair.guest,{match:{...match,tag:pair.hostTag}})
-      if (pair.grant && pair.guest?.readyState === 1) finish(pair,{approved:pair.grant})
+    if (waiting?.readyState !== 1) waiting = null
+    if (!waiting) {
+      waiting = s
+      expire(s)
+      return send(s,{waiting:true})
     }
+    if (waiting.device === device || (mode === 'add' && waiting.mode === 'add')) {
+      return finish(s,{error:'busy'})
+    }
+    // Only the explicit "add" action may extend an existing family.
+    const [host,guest] = mode === 'add' ? [s,waiting] : [waiting,s]
+    waiting = null
+    const match = {root:host.device,device:guest.device,first:host.nonce,second:guest.nonce,mode:host.mode}
+    const consent = ['heimweg:v2:accept',match.root,match.device,match.first,match.second,match.mode].join(':')
+    const pair = {host,guest,consent}
+    for (const phone of [host,guest]) {
+      phone.pair = pair
+      phone.phase = 'approve'
+      expire(phone)
+      send(phone,{match})
+    }
+  }
+  function accept(s,signature) {
+    const {host,guest,consent} = s.pair
+    if (!verified(s.device,consent,signature)) return finish(s,{error:'invalid'})
+    s.approval = signature
+    s.phase = 'accepted'
+    if (!host.approval || !guest.approval) return
+    host.phase = 'issue'
+    send(host,{issue:guest.approval})
   }
 
   function roster(room) {
@@ -142,10 +131,7 @@ function serveFamilies(server) {
     s.address = req.socket.remoteAddress
     s.on('error',() => s.terminate())
     s.on('close',() => {
-      // A phone can suspend the socket while showing the OS share sheet.
-      // Keep the offer until explicit cancellation or its original expiry.
-      if (s.pair?.host === s) s.pair.host = null
-      if (s.pair?.guest === s) s.pair.guest = null
+      if (s.phase === 'waiting' || s.pair) finish(s,{error:'cancelled'})
       if (s.room?.members.delete(s.id)) {
         if (s.room.members.size) update(s.room)
         else families.delete(s.room.key)
@@ -161,17 +147,28 @@ function serveFamilies(server) {
         if (!data || typeof data !== 'object') return s.close(4003)
         if (s.phase === 'hello') {
           if (data.role === 'join') return join(s,data)
-          if (data.role === 'host' || data.role === 'request') return pairDevice(s,data)
+          if (data.role === 'find') return find(s,data)
         }
-        if (s.pair && data.cancel) return finish(s.pair,{error:'cancelled'})
-        if (s.phase === 'approve') {
-          const pair = s.pair
-          if (data.reject) return finish(pair,{error:'denied'})
-          if (verified(pair.root,permission(pair.root,pair.device),data.grant)) {
-            pair.grant = data.grant
-            if (pair.guest?.readyState === 1) finish(pair,{approved:data.grant})
-            return
+        if (data.cancel) return finish(s,{error:'cancelled'})
+        if (s.phase === 'approve') return accept(s,data.accept)
+        if (s.phase === 'issue') {
+          const {guest} = s.pair
+          if (!verified(s.device,permission(s.device,guest.device),data.grant)) {
+            return finish(s,{error:'invalid'})
           }
+          // Do not open the map on just one phone if the other browser
+          // rejects the key write (e.g. unavailable device storage).
+          for (const phone of [s,guest]) {
+            phone.phase = 'saving'
+            send(phone,{approved:data.grant,consent:s.approval})
+          }
+          return
+        }
+        if (s.phase === 'saving' && data.stored === true) {
+          s.phase = 'stored'
+          const {host,guest} = s.pair
+          if (host.phase === 'stored' && guest.phase === 'stored') finish(s,{ready:true})
+          return
         }
         return s.close(4003)
       }
@@ -193,7 +190,7 @@ function serveFamilies(server) {
   setInterval(() => attempts.clear(),60000).unref()
   setInterval(() => {
     for (const socket of hub.clients) {
-      if (socket.pair) {
+      if (socket.phase === 'waiting' || socket.pair) {
         if (Date.now() - socket.lastSeen > 20000 && socket.readyState === 1) {
           socket.ping()
           socket.lastSeen = Date.now()

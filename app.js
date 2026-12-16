@@ -1,5 +1,12 @@
 const $=id=>document.getElementById(id)
-const family = createFamily()
+const family = createFamily({
+ prepare() {
+   simulatedCall?.finish()
+   alarm.stop()
+   sosLight.stop()
+ },
+ start: startSharing
+})
 let ctx, group, radio, map, watch, lastFix, pending, online = false
 function enable(){
  ctx??=new AudioContext()
@@ -242,33 +249,10 @@ const simulatedCall = typeof createSimulatedCall === 'function' ? createSimulate
 }) : null
 $('test').addEventListener('click', () => simulatedCall?.finish(), true)
 
-// Share only the public landing page. Never forward a fragment, a query,
-// a position, a nickname or a session key.
-$('inviteApp').onclick = async () => {
- const url = location.origin + '/'
- if (navigator.share) {
-   try {
-     await navigator.share({title:'Heimweg',url,
-       text:'Mit Heimweg könnt ihr als private Familie eure Standorte teilen und euch unterwegs begleiten.'})
-     return
-   } catch (error) {
-     if (error.name === 'AbortError') return
-   }
- }
- let copied = false
- try {
-   await navigator.clipboard.writeText(url)
-   copied = true
- } catch {}
- if ($('alertBox').open || $('callScreen').open) return
- $('appURL').value = url
- $('inviteHint').textContent = copied ? 'Adresse kopiert. Du kannst sie jetzt in eine Nachricht einfügen.' :
-   'Kopiere die Adresse und schicke sie als Nachricht weiter.'
- $('inviteDialog').showModal()
- if (!copied) $('appURL').select()
-}
-$('appURL').onclick = () => $('appURL').select()
-$('inviteDone').onclick = () => $('inviteDialog').close()
+// Unlock audio on the confirmation gesture, without playing a sound.
+$('pairApprove').addEventListener('click', () => {
+ try { enable().catch(()=>{}) } catch {}
+})
 
 function report(s){$('feedback').textContent=s}
 // The last reading exists only for this session. A manual value keeps its
@@ -477,7 +461,6 @@ function receive(peer, p) {
      simulatedCall?.finish()
      $('batteryDialog').close()
      $('outputDialog').close()
-     $('inviteDialog').close()
      radio?.alarm(true)
      $('alertBox').showModal()
      vibrateSOS(true)
@@ -642,6 +625,11 @@ function endSharing() {
  location.replace('/')
 }
 $('stop').onclick = $('leaveAlert').onclick = endSharing
+$('connectFromMap').onclick = () => {
+ if (group.active().length) return
+ try { sessionStorage.setItem('heimweg:search','1') } catch {}
+ endSharing()
+}
 
 let refreshGPS
 function followPosition() {
@@ -682,7 +670,8 @@ function followPosition() {
 }
 
 // Remembering an approved browser never starts location sharing by itself.
-$('start').onclick = () => {
+$('start').onclick = startSharing
+function startSharing() {
  if (group || !family.ready() || typeof createGroup !== 'function') return
  simulatedCall?.finish()
  $('liveActions').prepend($('simulate'))
@@ -695,7 +684,6 @@ $('start').onclick = () => {
  if (typeof createRadio === 'function') radio = createRadio(ctx,group.send,group.sendAudio)
  $('home').hidden = true
  $('live').hidden = false
- $('outputOpen').before($('inviteApp'))
  $('statusText').hidden = false
  $('statusText').textContent = 'Verbinde …'
  window.scrollTo(0,0)

@@ -82,7 +82,6 @@ function createSimulatedCall({wavUrl, enableAudio, pauseRadio, stopTest}) {
     pauseRadio(true)
     get('batteryDialog').close()
     get('outputDialog').close()
-    get('inviteDialog').close()
     get('callStatus').textContent = 'Eingehender Anruf'
     get('callSOS').hidden = get('live').hidden
     get('acceptCall').hidden = false

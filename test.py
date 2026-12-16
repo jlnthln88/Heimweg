@@ -24,6 +24,9 @@ def phone(browser, latitude, automatic=False):
                 window.testSocket = this
             }
         }
+        window.gpsStarts = 0
+        const gps = navigator.geolocation.watchPosition.bind(navigator.geolocation)
+        navigator.geolocation.watchPosition = (...args) => { gpsStarts++; return gps(...args) }
         window.framesPlayed = 0
         window.audioStarts = []
         const mediaPlay = HTMLMediaElement.prototype.play
@@ -84,112 +87,91 @@ def phone(browser, latitude, automatic=False):
         assert not page.evaluate('torchTest.on')
     assert page.evaluate('!window.testSocket')
     expect(page.locator('#privacy')).to_contain_text('Private Familiengruppe')
-    expect(page.locator('#createFamily')).to_be_visible()
+    expect(page.locator('#pairPhones')).to_be_visible()
     expect(page.locator('#start')).to_be_hidden()
-    expect(page.locator('#joinFamily')).to_be_hidden()
-    expect(page.locator('#pairCode,#pairNumber')).to_have_count(0)
-    if automatic:
-        page.evaluate('''() => {
-            Object.defineProperty(navigator, 'share', {configurable:true, value:async data => {window.shared = data}})
-        }''')
-        page.click('#inviteApp')
-        assert page.evaluate('shared.url') == url + '/'
-        assert page.evaluate('!window.testSocket')
-        assert 'private Familie' in page.evaluate('shared.text')
+    expect(page.locator('#inviteApp,#pairCode,#pairNumber,#pairShare,#pairLink,#joinFamily')).to_have_count(0)
+    assert page.evaluate('!location.hash && !location.search')
     return page
 
 
-def invitation(host):
-    host.evaluate("""() => {
-        window.shared = null
-        Object.defineProperty(navigator,'share',{configurable:true,value:async data => { window.shared = data }})
+def legacy_founder(page):
+    # An unpaired phone that previously chose "Familie gründen".
+    page.evaluate("""async () => {
+        const keys = await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify'])
+        const bytes = await crypto.subtle.exportKey('raw',keys.publicKey)
+        const device = Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')
+        await new Promise((resolve,reject) => {
+            const req = indexedDB.open('heimweg-family',1)
+            req.onsuccess = () => {
+                const tx = req.result.transaction('devices','readwrite')
+                tx.objectStore('devices').put({device,root:device,privateKey:keys.privateKey,grant:''},'current')
+                tx.oncomplete = resolve
+                tx.onabort = reject
+            }
+        })
     }""")
-    expect(host.locator('#pairShare')).to_be_visible(timeout=12000)
-    host.click('#pairShare')
-    link = host.evaluate('shared.url')
-    assert link.startswith(host.evaluate('location.origin')+'/#familie=')
-    assert 'Einladung annehmen' in host.evaluate('shared.text')
-    return link
+    page.reload()
+    expect(page.locator('#start')).to_be_visible()
 
 
-def request_pair(guest, link):
-    guest.goto(link)
-    expect(guest.locator('#joinFamily')).to_be_visible()
-    assert guest.evaluate("!location.hash && !group")
-    expect(guest.locator('#start')).to_be_hidden()
-    guest.click('#joinFamily')
-
-
-def pair(host,guest,deny=False):
-    host.click('#addDevice')
-    link = invitation(host)
-    # Model the phone suspending its socket while sharing via a messenger.
-    host.evaluate("""() => {
-        Object.defineProperty(document,'hidden',{value:true,configurable:true})
-        document.dispatchEvent(new Event('visibilitychange'))
-    }""")
-    request_pair(guest,link)
-    expect(guest.locator('#pairTitle')).to_have_text('Anfrage gesendet',timeout=12000)
-    host.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
-    expect(host.locator('#pairTitle')).to_have_text('Handy freigeben?',timeout=12000)
-    expect(guest.locator('#start')).to_be_hidden()
-    assert guest.evaluate('!group && !mics.length && !audioStarts.length')
-    if deny:
-        host.click('#pairCancel')
-        expect(guest.locator('#pairTitle')).to_have_text('Nicht gekoppelt')
-        guest.click('#pairCancel')
-        request_pair(guest,link)
-        expect(guest.locator('#pairTitle')).to_have_text('Nicht gekoppelt')
-        guest.click('#pairCancel')
-        expect(guest.locator('#start')).to_be_hidden()
-        return
-    host.click('#pairApprove')
-    expect(host.locator('#pairTitle')).to_have_text('Handy freigegeben')
-    expect(guest.locator('#pairTitle')).to_have_text('Handy gekoppelt')
+def pair(host,guest,deny=False,add=False,from_map=False):
+    if add:
+        host.click('#familyOptions summary')
+    action = '#connectFromMap' if from_map else '#pairPhones'
+    host.click('#addDevice' if add else action)
+    expect(host.locator('#pairTitle')).to_contain_text('Warte auf')
+    guest.click(action)
     for page in (host,guest):
-        page.click('#pairCancel')
-    expect(guest.locator('#addDevice')).to_be_hidden()
-    expect(guest.locator('#start')).to_be_visible()
+        expect(page.locator('#pairApprove')).to_be_visible()
+        assert page.evaluate('!location.hash && !location.search && !group && !mics.length && !audioStarts.length')
+    pictures = host.locator('#pairPictures').text_content()
+    assert len(pictures.split()) == 3 and pictures == guest.locator('#pairPictures').text_content()
+    if add:
+        expect(guest.locator('#pairHint')).to_contain_text('bestehenden Gruppe')
+    host.click('#pairApprove')
+    expect(host.locator('#pairApprove')).to_be_hidden()
+    for page in (host,guest):
+        assert page.evaluate('!group && !mics.length && !audioStarts.length && !gpsStarts && !lastFix')
+    if deny:
+        guest.click('#pairCancel')
+        expect(host.locator('#pairTitle')).to_have_text('Nicht verbunden')
+        host.click('#pairCancel')
+        for page in (host,guest):
+            expect(page.locator('#start')).to_be_hidden()
+        return
+    guest.click('#pairApprove')
+    for page in (host,guest):
+        expect(page.locator('#statusText')).to_have_text('● 2 verbunden',timeout=12000)
+        assert page.evaluate('!audioStarts.length && !mics.length')
+    for page in (host,guest):
+        page.click('#stop')
+        expect(page.locator('#start')).to_be_visible()
 
 
-def found(page):
-    page.click('#createFamily')
-    expect(page.locator('#pairShare')).to_be_visible(timeout=12000)
-    page.evaluate("""() => {
-        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async url => {window.copied=url}}})
-    }""")
-    page.click('#pairCopy')
-    expect(page.locator('#pairFeedback')).to_contain_text('Einladung kopiert')
-    assert page.evaluate("copied.startsWith(location.origin+'/#familie=')")
-    page.click('#pairCancel')
-    expect(page.locator('#addDevice')).to_be_visible()
+def check_storage_error(host,guest):
+    guest.evaluate("""() => { IDBObjectStore.prototype.put = () => { throw new DOMException('Full','QuotaExceededError') } }""")
+    for page in (host,guest):
+        page.click('#pairPhones')
+    for page in (host,guest):
+        page.click('#pairApprove')
+    for page in (host,guest):
+        expect(page.locator('#pairTitle')).to_have_text('Nicht verbunden')
+        assert page.evaluate('!group && !gpsStarts && !audioStarts.length')
+        page.reload()
+    expect(guest.locator('#pairPhones')).to_be_visible()
+    expect(guest.locator('#start')).to_be_hidden()
+    print('Storage refusal on one phone prevents sharing on both',flush=True)
 
 
-def start(page, name, automatic=False):
-    url = page.evaluate('location.origin')
+def start(page, name):
     page.reload()
     expect(page.locator('#start')).to_be_visible()
     assert page.evaluate('!window.testSocket && !mics.length && !audioStarts.length')
     if name:
+        page.click('#familyOptions summary')
         page.fill('#nickname',name)
-    # Browser contexts can have been open for more than 20 seconds during
-    # the invitation scenarios. Simulate a fresh GPS fix when walking starts.
     page.context.set_geolocation(dict(latitude=page.test_latitude,longitude=13))
     page.click('#start')
-    if automatic:
-        page.evaluate('''() => {
-            Object.defineProperty(navigator, 'share', {value:undefined})
-            Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async url => {window.copied=url}}})
-        }''')
-        page.click('#inviteApp')
-        expect(page.locator('#inviteHint')).to_contain_text('Adresse kopiert')
-        assert page.evaluate('copied') == url + '/'
-        page.click('#inviteDone')
-        page.evaluate("Object.defineProperty(navigator,'clipboard',{value:undefined})")
-        page.click('#inviteApp')
-        expect(page.locator('#appURL')).to_have_value(url + '/')
-        page.click('#inviteDone')
-        print('Generic app sharing only uses the public address', flush=True)
     expect(page.locator('.notice')).to_be_visible()
     return page
 
@@ -407,14 +389,28 @@ def check_session(browser):
     b = phone(browser, 52.001)
     c = phone(browser, 52.002)
     outsider = phone(browser, 48)
-    found(a)
-    found(outsider)
     pair(a,b,deny=True)
-    pair(a,b)
-    pair(a,c)
-    print('Pairing requires approval, a rejected invitation cannot be reused', flush=True)
+    check_storage_error(outsider,c)
+    for page in (a,b,outsider):
+        legacy_founder(page)
+    for page in (a,b):
+        start(page,'')
+        expect(page.locator('#statusText')).to_have_text('Nur du hier')
+    pair(a,b,from_map=True)
+    for page in (a,b):
+        page.click('#familyOptions summary')
+        expect(page.locator('#restore')).to_be_visible()
+        with page.expect_navigation():
+            page.click('#restore')
+        expect(page.locator('#start')).to_be_visible()
+        page.click('#familyOptions summary')
+        with page.expect_navigation():
+            page.click('#restore')
+        expect(page.locator('#start')).to_be_visible()
+    pair(a,c,add=True)
+    print('Mutual approval, separate prior families, pairing from map, undo and adding a phone OK', flush=True)
     start(outsider,'Sam')
-    start(a,'Sam',automatic=True)
+    start(a,'Sam')
     expect(a.locator('#statusText')).to_have_text('Nur du hier')
     start(b,'Kim')
     for page in (a, b):
@@ -502,7 +498,7 @@ def check_session(browser):
     b.click('#familyOptions summary')
     b.click('#forgetDevice')
     b.click('#confirmForget')
-    expect(b.locator('#createFamily')).to_be_visible()
+    expect(b.locator('#pairPhones')).to_be_visible()
     expect(b.locator('#start')).to_be_hidden()
     print('SOS and disconnect during speech OK', flush=True)
 
