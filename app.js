@@ -192,11 +192,13 @@ function setupOutput() {
    const previous = media.sinkId
    try {
      await media.setSinkId(id)
+     if ($('notePlayer').setSinkId) await $('notePlayer').setSinkId(id)
      if (ctx?.setSinkId) await ctx.setSinkId(id)
      target = id
      status.textContent = (ctx?.setSinkId ? 'Tonausgabe' : 'Alarmton') + ' · ' + (label || 'Systemstandard')
      if (!ctx?.setSinkId) status.textContent += '. Sprache und Ersatzton verwenden die Systemausgabe.'
    } catch {
+     if ($('notePlayer').setSinkId) await $('notePlayer').setSinkId(previous).catch(() => {})
      if (media.sinkId !== previous) await media.setSinkId(previous).catch(() => {})
      status.textContent = 'Ausgabe nicht verfügbar. Bitte am Handy wählen.'
    }
@@ -351,6 +353,7 @@ function joined(peer,profile) {
 }
 
 function left(peer) {
+ radio?.notes.forget(peer)
  if (peer.marker) {
    peer.marker.remove()
    peer.marker = null
@@ -445,6 +448,8 @@ function showDelivery() {
 function receive(peer, p) {
  if (peer.online) {
    if ('battery' in p) showBattery(p.battery,peer)
+   if (p.notes === true) peer.notes = true
+   if (typeof p.noteReceipt === 'string') radio?.notes.confirm(peer,p.noteReceipt)
    if (typeof p.voiceReceipt === 'string') radio?.confirm(p.voiceReceipt,label(peer))
    if (typeof p.walkie === 'boolean' && peer.walkie !== p.walkie) {
      peer.walkie = p.walkie
@@ -490,9 +495,10 @@ function createLiveGroup() {
      report(code === 4010 ? 'Heimweg ist in einem anderen Tab aktiv. Bitte wechsle dorthin.' :
        'Kopplung konnte nicht bestätigt werden. Bitte Heimweg neu öffnen.')
    },
+   note: (peer,chunk) => radio?.notes.receive(peer,chunk),
    audio: (peer,frame,token) => radio?.play(frame,token,label(peer),
      voiceReceipt => group.sendTo(peer,{voiceReceipt})),
-   profile: () => ({name:me.nickname, battery, walkie:radio?.ready() || false})
+   profile: () => ({name:me.nickname, battery, notes:!!radio?.notes, walkie:radio?.ready() || false})
  })
 }
 
@@ -681,7 +687,9 @@ function startSharing() {
  me.nickname = $('nickname').value.trim().slice(0,20)
  me.row = $('self')
  group = createLiveGroup()
- if (typeof createRadio === 'function') radio = createRadio(ctx,group.send,group.sendAudio)
+ if (typeof createRadio === 'function' && typeof createVoiceNotes === 'function') {
+   radio = createRadio(ctx,group,label,wavUrl)
+ } else report('Sprachfunktion nicht geladen. Bitte Heimweg neu laden.')
  $('home').hidden = true
  $('live').hidden = false
  $('statusText').hidden = false

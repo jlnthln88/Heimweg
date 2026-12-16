@@ -366,6 +366,10 @@ def check_android_mic(sender, receiver):
     check_mic_off(sender)
     assert receiver.evaluate('framesPlayed') == before
     # Hold the real touch target using Chromium's touch input.
+    sender.evaluate('''() => {
+        $('talk').setPointerCapture = () => { throw new DOMException('Unavailable') }
+        $('talk').hasPointerCapture = () => false
+    }''')
     button = sender.locator('#talk')
     button.scroll_into_view_if_needed()
     box = button.bounding_box()
@@ -382,6 +386,75 @@ def check_android_mic(sender, receiver):
     assert receiver.evaluate('framesPlayed') > before
     expect(receiver.locator('#talk')).to_have_attribute('data-mode','idle')
     print('Mic denial, permission interrupted by blur and touch-to-talk recovery OK', flush=True)
+
+
+def check_voice_notes(sender, receiver):
+    # A phone with an inactive playback context cannot receive live speech.
+    # A recorded message must still go through and be playable on a tap.
+    receiver.evaluate('ctx.suspend()')
+    expect(sender.locator('#talk')).to_be_disabled()
+    sender.evaluate("""() => {
+        const original = window.restoreMic = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        navigator.mediaDevices.getUserMedia = async options => {
+            window.dispatchEvent(new Event('blur'))
+            await new Promise(resolve => setTimeout(resolve,200))
+            return original(options)
+        }
+    }""")
+    button = sender.locator('#recordNote')
+    # Count encrypted voice-note packets, including before explicit send.
+    sender.evaluate('''() => {
+        window.noteParts = 0
+        testSocket.send = function(data) {
+            if (data[4] === 2) noteParts++
+            WebSocket.prototype.send.call(this,data)
+        }
+    }''')
+    button.tap()
+    expect(button).to_have_attribute('data-stage','recording')
+    sender.tap('#discardNote')
+    check_mic_off(sender)
+    expect(receiver.locator('#listenNote')).to_be_hidden()
+    button.tap()
+    expect(button).to_have_attribute('data-stage','recording')
+    sender.wait_for_timeout(1200)
+    assert sender.evaluate('noteParts === 0')
+    expect(receiver.locator('#listenNote')).to_be_hidden()
+    button.tap()
+    check_mic_off(sender)
+    expect(sender.locator('#noteStatus')).to_contain_text('angekommen',timeout=12000)
+    assert sender.evaluate('noteParts > 1')
+    sender.evaluate("delete testSocket.send")
+    expect(receiver.locator('#listenNote')).to_contain_text('Kim')
+    assert receiver.evaluate("$('notePlayer').paused && !$('notePlayer').currentTime")
+    receiver.tap('#listenNote')
+    for _ in range(50):
+        if receiver.evaluate("$('notePlayer').currentTime > 0.1"):
+            break
+        receiver.wait_for_timeout(100)
+    assert receiver.evaluate("$('notePlayer').currentTime > 0.1")
+    assert receiver.evaluate("""async () => {
+        const wav = Uint8Array.from(atob($('notePlayer').src.split(',')[1]), s => s.charCodeAt(0))
+        const audio = await ctx.decodeAudioData(wav.buffer)
+        return audio.duration>0.6 && audio.getChannelData(0).some(x => Math.abs(x) > 0.01)
+    }""")
+    if receiver.evaluate("!$('notePlayer').paused"):
+        receiver.tap('#listenNote')
+    receiver.evaluate("ctx.resume()")
+    expect(sender.locator('#talk')).to_have_attribute('data-mode','idle')
+    print('Voice recording after permission blur, discard, receipt and audible playback OK',flush=True)
+
+    button.tap()
+    expect(button).to_have_attribute('data-stage','recording')
+    receiver.click('#sos')
+    expect(sender.locator('#ack')).to_be_visible()
+    check_mic_off(sender)
+    sender.click('#ack')
+    receiver.click('#lightOff')
+    expect(button).to_have_attribute('data-stage','idle')
+    print('SOS interrupts voice recording and releases microphone',flush=True)
+    sender.evaluate("() => { navigator.mediaDevices.getUserMedia = restoreMic }")
+    expect(sender.locator('#talk')).to_have_attribute('data-mode','idle')
 
 
 def check_session(browser):
@@ -466,6 +539,7 @@ def check_session(browser):
     talk(a, b)
     talk(b, a)
     check_android_mic(b, a)
+    check_voice_notes(b, a)
     hold(b)
     a.click('#sos')
     b.wait_for_selector('#ack')

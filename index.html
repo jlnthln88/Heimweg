@@ -29,7 +29,7 @@ button:active{transform:scale(.98)}
 .light{background:#163334;color:#9be3d3}
 .plain{background:none;color:var(--sub);font-size:14px;padding:10px}
 footer{font-size:13px;text-align:center;padding:15px;color:var(--sub);border-top:1px solid var(--line)}
-#map{height:clamp(155px,100dvh - 465px,39dvh);background:#101b28}
+#map{height:clamp(125px,100dvh - 535px,38dvh);background:#101b28}
 /* Only tint map tiles. Keep the two location markers and attribution legible. */
 #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.84) contrast(.91) saturate(.62)}
 #map .leaflet-control-zoom a,#map .leaflet-tooltip{background:var(--raised);color:var(--text);border-color:#394e64}
@@ -57,6 +57,9 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
 #testHint:empty,#lightHint:empty{display:none}
 #live section{padding:16px 22px 10px}
 #radio{margin:4px 0 10px}
+#recordState{display:flex;align-items:center;justify-content:center;text-align:center;
+ min-height:60px;margin:4px 0;padding:6px 12px;color:var(--amber);background:var(--raised);
+ font-size:14px;line-height:1.35;border-radius:15px;font-variant-numeric:tabular-nums}
 #talk{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;
  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #talk>*{pointer-events:none}
@@ -73,6 +76,18 @@ input{width:100%;padding:10px;background:var(--raised);color:var(--text);border:
  .wave i{animation:pulse .6s ease-in-out infinite alternate}
  @keyframes pulse{to{transform:scaleY(.35)}}
 }
+#noteActions{display:flex;gap:8px}
+#noteActions button,#listenNote{min-height:44px;font-size:14px;line-height:1.3;padding:10px 8px}
+#recordNote{display:flex;align-items:center;justify-content:center;gap:9px}
+#recordNote::before{content:"";width:10px;height:10px;border-radius:50%;background:currentColor}
+#recordNote[data-stage=recording]::before{background:#ff8396;box-shadow:0 0 0 4px #ff839622}
+#recordNote:is([data-stage=recording],[data-stage=ready]){background:#09695e;color:#eefbf7}
+#noteActions #discardNote{width:auto;padding-inline:16px;background:var(--raised);color:var(--sub)}
+#listenNote{background:#30234b;color:#e3d4ff;overflow-wrap:anywhere}
+#noteActions button:disabled,#listenNote:disabled{opacity:.65}
+#noteStatus{color:var(--amber);font-size:13px;line-height:1.35;text-align:center;margin:5px 0;overflow-wrap:anywhere}
+#noteStatus.received{color:var(--mint)}
+#noteStatus:empty{display:none}
 #voiceHint{font-size:13px;text-align:center;margin:5px 0}
 #voiceHint:empty,#micHelp:empty{display:none}
 #micHelp{font-size:13px;color:var(--amber);line-height:1.45;margin:6px 0}
@@ -84,8 +99,9 @@ details summary::before{content:"";display:inline-block;width:6px;height:6px;
 details[open] summary::before{transform:rotate(45deg);margin-bottom:3px}
 @media(max-height:740px){
  header{padding:11px 18px}#live section{padding:10px 16px}
- #map{height:clamp(155px,calc(100dvh - 440px),38dvh)}
+ #map{height:clamp(105px,calc(100dvh - 494px),38dvh)}
  #talk,#sos{min-height:52px;padding:12px}
+ #recordState{min-height:52px}
 }
 .notice{background:#2c231a;color:var(--amber);display:flex;align-items:center;gap:12px;
  padding:10px 20px;font-size:14px;line-height:1.35}
@@ -241,8 +257,8 @@ Private Familiengruppe
 <p>Nur verbundene Handys können deinen Standort sehen, dich hören und SOS empfangen.</p>
 <details><summary>Wie sind meine Daten geschützt?</summary>
 <p>Bei der Suche kann auch ein fremdes Handy vorgeschlagen werden. Prüft gemeinsam die drei Bilder. Gebt die Verbindung nur frei, wenn ihr euch kennt und die Bilder auf beiden Handys übereinstimmen.</p>
-<p>Du entscheidest bei jedem Heimweg, wann du deinen Standort, dein Tempo und deinen Akkustand teilst. Mit „Freigabe beenden“ hörst du auf zu teilen. Bei der ersten Mikrofonfreigabe prüft die App kurz den Zugriff. Sprache sendest du nur, solange du die Sprechtaste hältst.</p>
-<p>Die Handys übertragen Standort, Sprache und SOS verschlüsselt. Heimweg speichert weder einen Standortverlauf noch Sprachaufnahmen. Für die Karte erhält OpenStreetMap deine IP-Adresse und die angezeigten Kartenausschnitte.</p>
+<p>Du entscheidest bei jedem Heimweg, wann du deinen Standort, dein Tempo und deinen Akkustand teilst. Mit „Freigabe beenden“ hörst du auf zu teilen. Bei der ersten Mikrofonfreigabe prüft die App kurz den Zugriff. Live sprichst du nur, solange du die Sprechtaste hältst. Eine aufgenommene Nachricht teilst du erst mit „Senden“.</p>
+<p>Die Handys übertragen Standort, Sprache und SOS verschlüsselt. Heimweg speichert keinen Standortverlauf. Die letzte Sprachnachricht ist auf dem Empfangsgerät bis zu zwei Minuten abspielbar. Der Server speichert keine Aufnahmen. Für die Karte erhält OpenStreetMap deine IP-Adresse und die angezeigten Kartenausschnitte.</p>
 <p>Die Kopplung bleibt in diesem Browser gespeichert. Schütze dein Handy mit einer Bildschirmsperre. Wer es entsperrt nutzen kann, kann auch Heimweg öffnen.</p>
 </details>
 </div>
@@ -286,6 +302,14 @@ Private Familiengruppe
 <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
 <span id="talkLabel" aria-live="polite">Walkie-Talkie verbinden …</span>
 </button>
+<div id="recordState" role="status" hidden></div>
+<div id="noteActions">
+<button class="light" id="recordNote" aria-describedby="noteStatus">Sprachnachricht aufnehmen</button>
+<button id="discardNote" hidden>Verwerfen</button>
+</div>
+<p id="noteStatus" role="status"></p>
+<div aria-live="polite"><button id="listenNote" hidden></button></div>
+<audio id="notePlayer" playsinline preload="auto"></audio>
 <p id="micHelp" role="status"></p>
 <p id="voiceHint" role="status"></p>
 </div>
@@ -350,4 +374,4 @@ Private Familiengruppe
 </dialog>
 <dialog id="alertBox"><h1>SOS! Hilfe benötigt</h1><p id="alertFrom"></p><p>Nimm direkt Kontakt auf.</p><button id="soundRetry" hidden>Ton blockiert · Zum Abspielen tippen</button><button id="ack">Gesehen · Ton stoppen</button><button id="leaveAlert">Gruppe verlassen</button></dialog>
 <audio id="alarmSound" preload="auto" playsinline></audio>
-<script src="/leaflet.js"></script><script src="/voice.js"></script><script src="/call.js"></script><script src="/family.js"></script><script src="/group.js"></script><script src="/app.js"></script></html>
+<script src="/leaflet.js"></script><script src="/notes.js"></script><script src="/voice.js"></script><script src="/call.js"></script><script src="/family.js"></script><script src="/group.js"></script><script src="/app.js"></script></html>

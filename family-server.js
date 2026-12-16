@@ -178,10 +178,12 @@ function serveFamilies(server) {
         return sync(s,roster(s.room))
       }
       // Only address devices in the verified family, enforcing sender identity.
-      if (buf.length < 34 || buf.length > 1024 || buf[4] > 1 || (buf[4] === 1 && buf.length !== 801)) return
+      if (buf.length < 34 || buf.length > 1024 || buf[4] > 2 || (buf[4] === 1 && buf.length !== 801)) return
       const target = s.room.members.get(buf.readUInt32BE(0))
       if (!target || target === s || target.readyState !== 1) return
       if (buf[4] === 1 && target.bufferedAmount > 8192) return
+      // Voice notes are bounded chunks, distinct from time-critical live audio.
+      if (buf[4] === 2 && (buf.length < 51 || target.bufferedAmount > 1048576)) return
       buf.writeUInt32BE(s.id,0)
       target.send(buf,{binary:true})
     })

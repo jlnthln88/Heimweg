@@ -10,6 +10,7 @@ const files = new Map([
   ['/family.js', ['family.js', 'application/javascript']],
   ['/group.js', ['group.js', 'application/javascript']],
   ['/call.js', ['call.js', 'application/javascript']],
+  ['/notes.js', ['notes.js', 'application/javascript']],
   ['/voice.js', ['voice.js', 'application/javascript']],
   ['/mic.js', ['mic.js', 'application/javascript']],
   ['/app.js', ['app.js', 'application/javascript']],

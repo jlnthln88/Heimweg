@@ -1,4 +1,4 @@
-function createGroup({family, status, joined, left, receive, audio, profile, rejected}) {
+function createGroup({family, status, joined, left, receive, audio, note, profile, rejected}) {
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
   const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2,'0')).join('')
@@ -17,7 +17,7 @@ function createGroup({family, status, joined, left, receive, audio, profile, rej
   async function seal(peer, kind, data, valid, sent) {
     const ws = socket
     if (!usable() || ws?.readyState !== 1 || !current(peer)) return
-    if (kind && ws.bufferedAmount > 16384) return
+    if (kind === 1 && ws.bufferedAmount > 16384) return
     const iv = crypto.getRandomValues(new Uint8Array(12))
     const params = {name:'AES-GCM',iv,additionalData:tag(self,peer.id,kind)}
     const encrypted = await crypto.subtle.encrypt(params, await peer.key, data)
@@ -28,7 +28,8 @@ function createGroup({family, status, joined, left, receive, audio, profile, rej
     packet.set(iv,5)
     packet.set(new Uint8Array(encrypted),17)
     ws.send(packet)
-    sent?.(hex(iv))
+    if (sent) sent(hex(iv))
+    return true
   }
 
   function sendTo(peer, message) {
@@ -41,6 +42,17 @@ function createGroup({family, status, joined, left, receive, audio, profile, rej
   function sendAudio(frame, valid, sent) {
     return Promise.all(active().filter(p => p.walkie).map(p =>
       seal(p,1,frame,() => p.online && valid(),sent)))
+  }
+
+  // Unlike live audio, recorded speech must arrive in full. Pace writes
+  // so that location updates and SOS can still get through on slow links.
+  async function sendNote(peer, chunk, valid) {
+    const ws = socket
+    while (ws && socket === ws && ws.bufferedAmount > 32768 && valid() && peer.online) {
+      await new Promise(resolve => setTimeout(resolve,25))
+    }
+    if (!peer.online || !valid()) return false
+    return seal(peer,2,chunk,() => peer.online && valid())
   }
 
   // Check membership and the signature on the ephemeral ECDH key before
@@ -84,6 +96,10 @@ function createGroup({family, status, joined, left, receive, audio, profile, rej
     if (!usable() || !current(peer)) return
     if (kind === 1) {
       if (peer.online) audio(peer,clear,hex(iv))
+      return
+    }
+    if (kind === 2) {
+      if (peer.online) note(peer,clear)
       return
     }
     const msg = JSON.parse(decoder.decode(clear))
@@ -195,5 +211,5 @@ function createGroup({family, status, joined, left, receive, audio, profile, rej
   window.addEventListener('pagehide',reset)
   window.addEventListener('online',resume)
   window.addEventListener('offline',reset)
-  return {start:resume, stop() { stopped = true; reset() }, active, send, sendTo, sendAudio}
+  return {start:resume, stop() { stopped = true; reset() }, active, send, sendTo, sendAudio, sendNote}
 }

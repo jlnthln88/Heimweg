@@ -1,6 +1,7 @@
 // One radio per page. A press owns its own stream, including while the
 // browser is asking for permission. An old request can never start a new press.
-function createRadio(ctx, send, transmitFrame) {
+function createRadio(ctx, group, labelFor, wavUrl) {
+  const {send,sendAudio:transmitFrame} = group
   const box = document.getElementById('radio')
   const button = document.getElementById('talk')
   const label = document.getElementById('talkLabel')
@@ -15,14 +16,14 @@ function createRadio(ctx, send, transmitFrame) {
   // A browser permission dialog cancels the long press on many phones.
   // Request access with a separate tap and immediately release the stream.
   const micHelp = document.getElementById('micHelp')
-  let needsPermission = false, requesting = false
-  const accessHint = /Android/i.test(navigator.userAgent) ?
-    'Erlaube das Mikrofon in den Website-Einstellungen und unter Android in den App-Berechtigungen deines Browsers. Prüfe auch den Mikrofonzugriff in den Schnelleinstellungen.' :
+  const android = /Android/i.test(navigator.userAgent)
+  let needsPermission = android, requesting = false
+  const accessHint = android ?
+    'Mikrofon gesperrt. In Chrome neben der Adresse auf Website-Einstellungen tippen und das Mikrofon erlauben. Prüfe auch in Android die Mikrofonberechtigung für Chrome und den Mikrofonzugriff in den Schnelleinstellungen.' :
     'Erlaube das Mikrofon für Heimweg in den Website-Einstellungen und für deinen Browser am Handy.'
-  const inputOptions = {
-    audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true},
-    video: false
-  }
+  // Let the browser choose a working format and input on phones, including
+  // Bluetooth headsets. The live encoder handles the conversion to mono.
+  const getMic = () => navigator.mediaDevices.getUserMedia({audio:true,video:false})
   function micError(error) {
     if (['NotAllowedError','SecurityError'].includes(error.name)) {
       needsPermission = true
@@ -35,9 +36,17 @@ function createRadio(ctx, send, transmitFrame) {
     return 'Mikrofon konnte nicht starten. Bitte im normalen Handy-Browser öffnen und erneut versuchen.'
   }
 
+  function micReady() {
+    needsPermission = false
+    micHelp.textContent = ''
+  }
+  const notes = createVoiceNotes({group, wavUrl, labelFor, getMic, micError, micReady,
+    onBusyChange() { availability() }
+  })
+
   async function checkPermission() {
     if (!canRecord) {
-      micHelp.textContent = 'Dieser Browser ermöglicht nur Zuhören. Öffne Heimweg direkt in Chrome oder Safari. In einem anderen Browser musst du das Handy neu koppeln.'
+      micHelp.textContent = 'Live-Sprechen ist hier nicht verfügbar. Öffne Heimweg direkt in Chrome oder Safari.'
       return
     }
     if (!navigator.permissions?.query) return
@@ -45,7 +54,7 @@ function createRadio(ctx, send, transmitFrame) {
       const permission = await navigator.permissions.query({name:'microphone'})
       const update = () => {
         needsPermission = permission.state !== 'granted'
-        micHelp.textContent = permission.state === 'denied' ? accessHint : ''
+        if (permission.state === 'granted') micHelp.textContent = ''
         paint()
       }
       permission.onchange = update
@@ -58,7 +67,7 @@ function createRadio(ctx, send, transmitFrame) {
     requesting = true
     paint()
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(inputOptions)
+      const stream = await getMic()
       stream.getTracks().forEach(track => track.stop())
       needsPermission = false
       micHelp.textContent = 'Mikrofon erlaubt. Jetzt zum Sprechen die Taste gedrückt halten.'
@@ -72,10 +81,16 @@ function createRadio(ctx, send, transmitFrame) {
 
   function paint() {
     box.hidden = !connected
+    notes.update(connected && !muted && !press && !requesting && !listening)
+    button.hidden = notes.recording()
+    micHelp.hidden = hint.hidden = notes.busy()
     let mode = 'idle', text = 'Zum Sprechen halten'
     if (press) {
       mode = press.started ? 'send' : 'starting'
       text = press.started ? (listening ? 'Ihr sprecht beide …' : 'Du sprichst …') : 'Mikrofon startet …'
+    } else if (notes.busy()) {
+      mode = 'listen'
+      text = 'Sprachnachricht läuft …'
     } else if (!ctx) {
       mode = 'off'
       text = 'Ton nicht verfügbar'
@@ -181,7 +196,7 @@ function createRadio(ctx, send, transmitFrame) {
   }
 
   async function begin(id) {
-    if (press || requesting || needsPermission || !connected || muted || listening || !peerReady || !canRecord || !audible()) return
+    if (notes.busy() || press || requesting || needsPermission || !connected || muted || listening || !peerReady || !canRecord || !audible()) return
     micHelp.textContent = ''
     cancelReceipt()
     const current = press = delivery = {id, frames: new Set()}
@@ -205,13 +220,13 @@ function createRadio(ctx, send, transmitFrame) {
       }).catch(fail)
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(inputOptions)
-      if (typeof id === 'number' && press === current && button.hasPointerCapture && !button.hasPointerCapture(id)) release()
+      const stream = await getMic()
       if (!valid()) {
         stream.getTracks().forEach(track => track.stop())
         if (!press && connected && !muted) notify('Mikrofon erlaubt. Zum Sprechen erneut halten.')
         return
       }
+      micReady()
       current.stream = stream
       stream.getAudioTracks()[0].onended = fail
       if (ctx.state !== 'running') await ctx.resume()
@@ -285,7 +300,7 @@ function createRadio(ctx, send, transmitFrame) {
   }
 
   function play(frame, token, name, receipt) {
-    if (!connected || !audible() || muted || frame.byteLength !== 768) return
+    if (!connected || !audible() || muted || notes.busy() || frame.byteLength !== 768) return
     // A small playout reserve smooths network jitter. Never queue a long backlog.
     const now = ctx.currentTime
     if (endOfAudio > now + 0.25) return
@@ -325,15 +340,20 @@ function createRadio(ctx, send, transmitFrame) {
   button.oncontextmenu = event => event.preventDefault()
   button.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0 || button.dataset.mode !== 'idle' || !audible()) return
-    try { button.setPointerCapture(event.pointerId) } catch { return }
+    // Some mobile browsers reject explicit capture. Window-level release
+    // events below also cover presses that end outside the button.
+    try { button.setPointerCapture(event.pointerId) } catch {}
     begin(event.pointerId)
   }
   function finish(id) {
     if (press?.id === id) release()
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
-    button.addEventListener(type, event => finish(event.pointerId))
+    window.addEventListener(type, event => finish(event.pointerId), true)
   }
+  button.addEventListener('pointerleave', event => {
+    if (!button.hasPointerCapture?.(event.pointerId)) finish(event.pointerId)
+  })
   button.onkeydown = event => {
     if (!['Space','Enter'].includes(event.code) || button.dataset.mode === 'permit' || !audible()) return
     event.preventDefault()
@@ -346,9 +366,13 @@ function createRadio(ctx, send, transmitFrame) {
   }
   button.onblur = () => release()
   window.addEventListener('blur', () => release())
-  function interrupt() {
+  function interruptLive() {
     release()
     silence()
+  }
+  function interrupt() {
+    notes.interrupt()
+    interruptLive()
   }
   function recover() {
     if (!document.hidden && ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
@@ -357,8 +381,8 @@ function createRadio(ctx, send, transmitFrame) {
   }
   function availability() {
     // Changing to the mic can briefly interrupt the audio session on phones.
-    if (!audible() && (document.hidden || !press || press.started)) interrupt()
-    if (connected) send({walkie:audible() && !muted})
+    if (!audible() && (document.hidden || !press || press.started)) interruptLive()
+    if (connected) send({walkie:audible() && !muted && !notes.busy()})
     paint()
   }
   window.addEventListener('pagehide', interrupt)
@@ -370,8 +394,8 @@ function createRadio(ctx, send, transmitFrame) {
 
   checkPermission()
   return {
-    play, interrupt, confirm,
-    ready: () => audible() && !muted,
+    play, interrupt, confirm, notes,
+    ready: () => audible() && !muted && !notes.busy(),
     connect() {
       connected = true
       prepareMic()
@@ -386,7 +410,7 @@ function createRadio(ctx, send, transmitFrame) {
       peerReady = ready
       clearTimeout(handshakeTimer)
       if (!ready) release()
-      hint.textContent = ready ? '' : 'Niemand kann gerade zuhören.'
+      hint.textContent = ready ? '' : 'Live-Ton pausiert. Du kannst eine Sprachnachricht senden.'
       paint()
     },
     alarm(active) {
@@ -396,6 +420,7 @@ function createRadio(ctx, send, transmitFrame) {
     },
     disconnect() {
       connected = false
+      notes.clear()
       cancelReceipt()
       peerReady = null
       clearTimeout(handshakeTimer)
